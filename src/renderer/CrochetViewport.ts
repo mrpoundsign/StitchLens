@@ -1,52 +1,25 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   AttachmentSite,
   CompiledPattern,
   SolvedGeometry,
-  StitchKind,
   StitchNode,
 } from '../core/model/types';
+import {
+  buildDiagramData,
+  buildPlushYarnData,
+  ColorSchemeMode,
+  computeScopeStepRange,
+  getAttachmentSiteWorldPos,
+  getSolvedVec3,
+  RenderViewMode,
+  STITCH_TYPE_COLORS,
+  ViewportSettings,
+} from './viewportGeometry';
 
-export type RenderViewMode = 'yarn' | 'diagram';
-export type ColorSchemeMode = 'yarn' | 'rows' | 'stitch_type' | 'tension';
-
-export interface ViewportSettings {
-  viewMode: RenderViewMode;
-  colorMode: ColorSchemeMode;
-  currentStep: number; // Global stitch index (0..N-1)
-  showGhostFuture: boolean;
-  leftHanded: boolean;
-  soloPieceId: string | null;
-  autoFollowHook: boolean;
-  isDarkTheme: boolean;
-}
-
-export const STITCH_TYPE_COLORS: Record<StitchKind, string> = {
-  magic_ring: '#F8FAFC',
-  ch: '#FBBF24',
-  sl_st: '#94A3B8',
-  sc: '#38BDF8',
-  hdc: '#34D399',
-  dc: '#A78BFA',
-  tr: '#FB7185',
-  cluster: '#F97316',
-  bobble: '#EC4899',
-  puff: '#22D3EE',
-  popcorn: '#EAB308',
-};
-
-const ROW_CYCLE_PALETTE = [
-  '#38BDF8',
-  '#34D399',
-  '#FBBF24',
-  '#F472B6',
-  '#A78BFA',
-  '#FB923C',
-  '#2DD4BF',
-  '#E879F9',
-];
+export type { ColorSchemeMode, RenderViewMode, ViewportSettings };
+export { STITCH_TYPE_COLORS };
 
 function createTwistedYarnBumpTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -399,59 +372,17 @@ export class CrochetViewport {
   }
 
   private getVec3(arr: Float32Array, id: number): THREE.Vector3 {
-    const mirrorSign = this.settings.leftHanded ? -1 : 1;
-    return new THREE.Vector3(arr[id * 3] * mirrorSign, arr[id * 3 + 1], arr[id * 3 + 2]);
+    return getSolvedVec3(arr, id, this.settings.leftHanded);
   }
 
-  private resolveStitchColor(st: StitchNode, stressVal: number): THREE.Color {
-    switch (this.settings.colorMode) {
-      case 'yarn':
-        return new THREE.Color(st.colorHex);
-      case 'rows':
-        return new THREE.Color(
-          ROW_CYCLE_PALETTE[Math.abs(st.rowNumber) % ROW_CYCLE_PALETTE.length]
-        );
-      case 'stitch_type':
-        return new THREE.Color(STITCH_TYPE_COLORS[st.kind] ?? '#38BDF8');
-      case 'tension': {
-        // 0.7 = blue, 1.0 = emerald, 1.4+ = red-amber
-        if (stressVal < 0.9) {
-          return new THREE.Color('#38BDF8').lerp(new THREE.Color('#34D399'), stressVal / 0.9);
-        }
-        const t = Math.min(1, (stressVal - 1.0) / 0.45);
-        return new THREE.Color('#34D399').lerp(new THREE.Color('#EF4444'), Math.max(0, t));
-      }
-    }
-  }
-
-  /**
-   * Computes the exact 3D coordinate of a specific loop / post site on parent stitch `targetId`!
-   */
   private getAttachmentSiteWorldPos(targetId: number, site: AttachmentSite): THREE.Vector3 {
-    if (!this.currentGeometry) return new THREE.Vector3();
-    const base = this.getVec3(this.currentGeometry.positions, targetId);
-    const normal = this.getVec3(this.currentGeometry.normals, targetId).normalize();
-
-    if (site === 'flo') {
-      return base.clone().addScaledVector(normal, 0.22);
-    }
-    if (site === 'blo') {
-      return base.clone().addScaledVector(normal, -0.22);
-    }
-    if (site === 'front_post' || site === 'back_post') {
-      const parentSt = this.currentPattern?.stitches[targetId];
-      const grandAnchor = parentSt?.anchors[0];
-      const postMid = grandAnchor
-        ? base
-            .clone()
-            .lerp(this.getVec3(this.currentGeometry.positions, grandAnchor.targetStitchId), 0.45)
-        : base.clone();
-      return postMid.addScaledVector(normal, site === 'front_post' ? 0.26 : -0.26);
-    }
-    if (site === 'chain_underside') {
-      return base.clone().add(new THREE.Vector3(0, -0.16, 0));
-    }
-    return base;
+    return getAttachmentSiteWorldPos(
+      this.currentPattern,
+      this.currentGeometry,
+      targetId,
+      site,
+      this.settings.leftHanded
+    );
   }
 
   private rebuildScene(): void {
@@ -489,16 +420,7 @@ export class CrochetViewport {
       }
     }
 
-    const maxStep = Math.max(0, Math.min(pattern.stitches.length - 1, this.settings.currentStep));
-
-    const soloPiece = this.settings.soloPieceId
-      ? pattern.pieces.find((p) => p.id === this.settings.soloPieceId) ?? null
-      : null;
-    const scopeEndId =
-      soloPiece && soloPiece.stitchIds.length > 0
-        ? soloPiece.stitchIds[soloPiece.stitchIds.length - 1]
-        : pattern.stitches.length - 1;
-    const isScrubbingMidPattern = maxStep < scopeEndId;
+    const { maxStep, isScrubbingMidPattern } = computeScopeStepRange(pattern, this.settings);
 
     if (this.settings.viewMode === 'yarn') {
       this.buildPlushYarnScene(pattern, geom, maxStep, isScrubbingMidPattern);
@@ -531,156 +453,15 @@ export class CrochetViewport {
     maxStep: number,
     isScrubbingMidPattern: boolean
   ): void {
-    const yarnRadius = 0.16;
-    const ghostPoints: THREE.Vector3[] = [];
-    const ghostLineVertices: number[] = [];
+    const { batches, ghostLineVertices, ghostPoints } = buildPlushYarnData(
+      pattern,
+      geom,
+      this.settings,
+      maxStep,
+      isScrubbingMidPattern
+    );
 
-    // Group tube geometries by material key (`hex` or `hex:current`) so 6,000+ tubes merge into ~8 WebGL draw calls!
-    const batches = new Map<
-      string,
-      {
-        color: THREE.Color;
-        isCurrent: boolean;
-        geos: THREE.BufferGeometry[];
-      }
-    >();
-
-    const addGeoToBatch = (
-      color: THREE.Color,
-      isCurrent: boolean,
-      tubeGeo: THREE.BufferGeometry
-    ) => {
-      const key = isCurrent ? `${color.getHexString()}:cur` : color.getHexString();
-      let batch = batches.get(key);
-      if (!batch) {
-        batch = { color: color.clone(), isCurrent, geos: [] };
-        batches.set(key, batch);
-      }
-      batch.geos.push(tubeGeo);
-    };
-
-    for (let i = 0; i < pattern.stitches.length; i++) {
-      const st = pattern.stitches[i];
-      if (this.settings.soloPieceId && st.pieceId !== this.settings.soloPieceId) continue;
-
-      const pos = this.getVec3(geom.positions, i);
-      if (i > maxStep) {
-        if (this.settings.showGhostFuture) {
-          ghostPoints.push(pos);
-          if (st.prevStitchId !== null && pattern.stitches[st.prevStitchId]?.pieceId === st.pieceId) {
-            const pPrev = this.getVec3(geom.positions, st.prevStitchId);
-            ghostLineVertices.push(pPrev.x, pPrev.y, pPrev.z, pos.x, pos.y, pos.z);
-          }
-        }
-        continue;
-      }
-
-      if (st.kind === 'magic_ring') {
-        const ringGeo = new THREE.TorusGeometry(0.36, 0.11, 8, 18);
-        ringGeo.rotateX(Math.PI / 2);
-        ringGeo.translate(pos.x, pos.y, pos.z);
-        addGeoToBatch(this.resolveStitchColor(st, 1.0), false, ringGeo);
-        continue;
-      }
-
-      const tangent = this.getVec3(geom.tangents, i).normalize();
-      const normal = this.getVec3(geom.normals, i).normalize();
-      const isCurrent = isScrubbingMidPattern && i === maxStep;
-      const baseColor = this.resolveStitchColor(st, geom.stress[i]);
-
-      // 1. Watertight Closed Top V-Loop Ring (`closed = true` -> zero open hollow ends, interlocks with neighbors!)
-      const halfW = st.isTurningChain ? 0.36 : 0.54;
-      const loopSpread = st.kind === 'ch' ? 0.16 : 0.21;
-      const chainTwist = st.kind === 'ch' ? ((i % 2 === 0 ? 1 : -1) * 0.06) : 0;
-      const pBack = pos
-        .clone()
-        .addScaledVector(tangent, -halfW)
-        .addScaledVector(normal, chainTwist);
-      const pBackSide = pos.clone().addScaledVector(normal, -loopSpread);
-      const pFront = pos
-        .clone()
-        .addScaledVector(tangent, halfW)
-        .addScaledVector(normal, -chainTwist);
-      const pFrontSide = pos.clone().addScaledVector(normal, loopSpread);
-
-      const capCurve = new THREE.CatmullRomCurve3(
-        [pBack, pBackSide, pFront, pFrontSide],
-        true
-      );
-      const capGeo = new THREE.TubeGeometry(
-        capCurve,
-        12,
-        st.kind === 'bobble' || st.kind === 'puff' || st.kind === 'popcorn'
-          ? yarnRadius * 1.4
-          : yarnRadius,
-        6,
-        true
-      );
-      addGeoToBatch(baseColor, isCurrent, capGeo);
-
-      // 2. Watertight Closed Post Loop reaching down through the exact parent attachment site(s)!
-      if (st.anchors.length > 0) {
-        for (let aIdx = 0; aIdx < st.anchors.length; aIdx++) {
-          const anc = st.anchors[aIdx];
-          const anchorWorld = this.getAttachmentSiteWorldPos(anc.targetStitchId, anc.site);
-          if (pos.distanceTo(anchorWorld) < 0.08) continue;
-
-          const legOffset = st.anchors.length > 1 ? (aIdx - 0.5) * 0.18 : 0;
-          const legLeftTop = pos.clone().addScaledVector(tangent, -0.17 + legOffset);
-          const legRightTop = pos.clone().addScaledVector(tangent, 0.17 + legOffset);
-          const midBulge = pos
-            .clone()
-            .lerp(anchorWorld, 0.5)
-            .addScaledVector(
-              normal,
-              st.kind === 'bobble' || st.kind === 'popcorn' || st.kind === 'puff' ? 0.42 : 0.07
-            );
-
-          const postCurve = new THREE.CatmullRomCurve3(
-            [
-              legLeftTop,
-              midBulge.clone().addScaledVector(tangent, -0.13),
-              anchorWorld,
-              midBulge.clone().addScaledVector(tangent, 0.13),
-              legRightTop,
-            ],
-            true
-          );
-          const postGeo = new THREE.TubeGeometry(postCurve, 12, yarnRadius * 0.88, 6, true);
-          addGeoToBatch(baseColor, isCurrent, postGeo);
-        }
-      }
-
-      // 3. Continuous Working-Yarn Connector from `prevStitchId` -> `id` so no two consecutive stitches ever look disconnected!
-      if (
-        st.prevStitchId !== null &&
-        pattern.stitches[st.prevStitchId]?.pieceId === st.pieceId
-      ) {
-        const prevPos = this.getVec3(geom.positions, st.prevStitchId);
-        const stepDist = prevPos.distanceTo(pos);
-        if (stepDist > 0.12 && stepDist < 4.5) {
-          const midBridge = prevPos
-            .clone()
-            .lerp(pos, 0.5)
-            .addScaledVector(normal, -0.05);
-          const linkCurve = new THREE.CatmullRomCurve3(
-            [prevPos, midBridge, pos, midBridge.clone().addScaledVector(normal, 0.04)],
-            true
-          );
-          const linkGeo = new THREE.TubeGeometry(linkCurve, 8, yarnRadius * 0.72, 5, true);
-          addGeoToBatch(baseColor, isCurrent, linkGeo);
-        }
-      }
-    }
-
-    // Merge each color batch into a single BufferGeometry + Mesh!
-    for (const batch of batches.values()) {
-      if (batch.geos.length === 0) continue;
-      const merged = mergeGeometries(batch.geos, false);
-      for (const g of batch.geos) {
-        g.dispose();
-      }
-      if (!merged) continue;
+    for (const batch of batches) {
       const mat = new THREE.MeshStandardMaterial({
         color: batch.color,
         emissive: batch.isCurrent
@@ -691,7 +472,7 @@ export class CrochetViewport {
         bumpMap: this.yarnBumpMap,
         bumpScale: 0.055,
       });
-      this.solidGroup.add(new THREE.Mesh(merged, mat));
+      this.solidGroup.add(new THREE.Mesh(batch.geometry, mat));
     }
 
     if (ghostLineVertices.length > 0) {
@@ -722,112 +503,29 @@ export class CrochetViewport {
     geom: SolvedGeometry,
     maxStep: number
   ): void {
-    // Topological X-Ray View: split Front Loop (bright) & Back Loop (tinted) V-arcs + post rods + working-yarn path
-    const workingPathPoints: THREE.Vector3[] = [];
-    const ghostLineVertices: number[] = [];
-    let lastPieceId = '';
+    const { batches, workingPaths, ghostLineVertices } = buildDiagramData(
+      pattern,
+      geom,
+      this.settings,
+      maxStep
+    );
 
-    const batches = new Map<
-      string,
-      {
-        color: THREE.Color;
-        geos: THREE.BufferGeometry[];
-      }
-    >();
-
-    const addDiagGeo = (color: THREE.Color, g: THREE.BufferGeometry) => {
-      const key = color.getHexString();
-      let batch = batches.get(key);
-      if (!batch) {
-        batch = { color: color.clone(), geos: [] };
-        batches.set(key, batch);
-      }
-      batch.geos.push(g);
-    };
-
-    const flushWorkingPath = () => {
-      if (workingPathPoints.length >= 2) {
-        const pathGeo = new THREE.BufferGeometry().setFromPoints(workingPathPoints);
-        const pathMat = new THREE.LineBasicMaterial({
-          color: this.settings.isDarkTheme ? 0x64748b : 0x475569,
-          transparent: true,
-          opacity: 0.65,
-        });
-        this.solidGroup.add(new THREE.Line(pathGeo, pathMat));
-      }
-      workingPathPoints.length = 0;
-    };
-
-    for (let i = 0; i < pattern.stitches.length; i++) {
-      const st = pattern.stitches[i];
-      if (this.settings.soloPieceId && st.pieceId !== this.settings.soloPieceId) continue;
-
-      const pos = this.getVec3(geom.positions, i);
-      if (i > maxStep) {
-        if (this.settings.showGhostFuture && st.prevStitchId !== null) {
-          const prevSt = pattern.stitches[st.prevStitchId];
-          if (prevSt && prevSt.pieceId === st.pieceId) {
-            const pPrev = this.getVec3(geom.positions, st.prevStitchId);
-            ghostLineVertices.push(pPrev.x, pPrev.y, pPrev.z, pos.x, pos.y, pos.z);
-          }
-        }
-        continue;
-      }
-
-      if (st.pieceId !== lastPieceId) {
-        flushWorkingPath();
-        lastPieceId = st.pieceId;
-      }
-      workingPathPoints.push(pos);
-
-      const tangent = this.getVec3(geom.tangents, i).normalize();
-      const normal = this.getVec3(geom.normals, i).normalize();
-      const color = this.resolveStitchColor(st, geom.stress[i]);
-      const backColor = color.clone().multiplyScalar(0.68);
-
-      // Node sphere + split Front-Loop / Back-Loop bars so user can clearly distinguish FLO vs BLO!
-      const nodeGeo = new THREE.SphereGeometry(st.kind === 'magic_ring' ? 0.24 : 0.14, 8, 6);
-      nodeGeo.translate(pos.x, pos.y, pos.z);
-      addDiagGeo(color, nodeGeo);
-
-      if (st.kind !== 'magic_ring') {
-        const flStart = pos.clone().addScaledVector(tangent, -0.32).addScaledVector(normal, 0.18);
-        const flEnd = pos.clone().addScaledVector(tangent, 0.32).addScaledVector(normal, 0.08);
-        const blStart = pos.clone().addScaledVector(tangent, -0.32).addScaledVector(normal, -0.18);
-        const blEnd = pos.clone().addScaledVector(tangent, 0.32).addScaledVector(normal, -0.08);
-
-        const flGeo = new THREE.TubeGeometry(new THREE.LineCurve3(flStart, flEnd), 2, 0.048, 5, false);
-        const blGeo = new THREE.TubeGeometry(new THREE.LineCurve3(blStart, blEnd), 2, 0.048, 5, false);
-        addDiagGeo(color, flGeo);
-        addDiagGeo(backColor, blGeo);
-      }
-
-      // Anchor post rods down to exact target loop site
-      for (const anc of st.anchors) {
-        const targetPos = this.getAttachmentSiteWorldPos(anc.targetStitchId, anc.site);
-        const dist = pos.distanceTo(targetPos);
-        if (dist > 0.05) {
-          const rodCurve = new THREE.LineCurve3(targetPos, pos);
-          const rodGeo = new THREE.TubeGeometry(rodCurve, 2, 0.055, 5, false);
-          addDiagGeo(color, rodGeo);
-        }
-      }
+    for (const pathPoints of workingPaths) {
+      const pathGeo = new THREE.BufferGeometry().setFromPoints(pathPoints);
+      const pathMat = new THREE.LineBasicMaterial({
+        color: this.settings.isDarkTheme ? 0x64748b : 0x475569,
+        transparent: true,
+        opacity: 0.65,
+      });
+      this.solidGroup.add(new THREE.Line(pathGeo, pathMat));
     }
 
-    flushWorkingPath();
-
-    for (const batch of batches.values()) {
-      if (batch.geos.length === 0) continue;
-      const merged = mergeGeometries(batch.geos, false);
-      for (const g of batch.geos) {
-        g.dispose();
-      }
-      if (!merged) continue;
+    for (const batch of batches) {
       const mat = new THREE.MeshStandardMaterial({
         color: batch.color,
         roughness: 0.48,
       });
-      this.solidGroup.add(new THREE.Mesh(merged, mat));
+      this.solidGroup.add(new THREE.Mesh(batch.geometry, mat));
     }
 
     if (ghostLineVertices.length > 0) {
