@@ -154,6 +154,34 @@ export function computeScopeStepRange(
   };
 }
 
+export function findNearestStitchId(
+  pattern: CompiledPattern,
+  geom: SolvedGeometry,
+  point: THREE.Vector3,
+  startIdx: number,
+  endIdx: number,
+  soloPieceId: string | null,
+  leftHanded: boolean
+): number {
+  const lo = Math.max(0, startIdx);
+  const hi = Math.min(pattern.stitches.length - 1, endIdx);
+  let bestId = -1;
+  let bestDistSq = Infinity;
+
+  for (let i = lo; i <= hi; i++) {
+    const st = pattern.stitches[i];
+    if (soloPieceId && st.pieceId !== soloPieceId) continue;
+    const sp = getSolvedVec3(geom.positions, i, leftHanded);
+    const dSq = sp.distanceToSquared(point);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestId = st.id;
+    }
+  }
+
+  return bestId;
+}
+
 export function buildPlushYarnData(
   pattern: CompiledPattern,
   geom: SolvedGeometry,

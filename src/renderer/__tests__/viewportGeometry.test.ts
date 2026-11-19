@@ -6,6 +6,7 @@ import {
   buildDiagramData,
   buildPlushYarnData,
   computeScopeStepRange,
+  findNearestStitchId,
   getAttachmentSiteWorldPos,
   getSolvedVec3,
   resolveStitchColor,
@@ -209,5 +210,50 @@ PartB [coral]:
       assertFinitePositions(batch.geometry);
       batch.geometry.dispose();
     }
+  });
+
+  it('finds nearest stitch within solid or ghost step ranges and respects soloPieceId', () => {
+    const compiled = compilePattern(`
+Body [sky]:
+1. 6 sc in a magic ring (6)
+2. 6 inc (12)
+
+Ear [tan]:
+1. 4 sc in a magic ring (4)
+`);
+    const geom = solveStitchGeometry(compiled, { iterations: 12 });
+    const maxStep = 8;
+    const futureStitch = compiled.stitches[14];
+    const futurePos = getSolvedVec3(geom.positions, futureStitch.id, false);
+
+    // Searching solid range 0..maxStep cannot return futureStitch
+    const solidPick = findNearestStitchId(compiled, geom, futurePos, 0, maxStep, null, false);
+    expect(solidPick).toBeLessThanOrEqual(maxStep);
+    expect(solidPick).toBeGreaterThanOrEqual(0);
+
+    // Searching ghost range maxStep+1..end returns futureStitch exactly
+    const ghostPick = findNearestStitchId(
+      compiled,
+      geom,
+      futurePos,
+      maxStep + 1,
+      compiled.stitches.length - 1,
+      null,
+      false
+    );
+    expect(ghostPick).toBe(futureStitch.id);
+
+    // Solo piece filtering restricts results to that piece
+    const earPiece = compiled.pieces[1];
+    const earPick = findNearestStitchId(
+      compiled,
+      geom,
+      futurePos,
+      0,
+      compiled.stitches.length - 1,
+      earPiece.id,
+      false
+    );
+    expect(compiled.stitches[earPick].pieceId).toBe(earPiece.id);
   });
 });

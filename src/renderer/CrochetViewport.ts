@@ -11,6 +11,7 @@ import {
   buildPlushYarnData,
   ColorSchemeMode,
   computeScopeStepRange,
+  findNearestStitchId,
   getAttachmentSiteWorldPos,
   getSolvedVec3,
   RenderViewMode,
@@ -288,7 +289,7 @@ export class CrochetViewport {
       }
     }
 
-    // 2. Check individual stitch meshes (or nearest stitch on a merged color-batch mesh!)
+    // 2. Check individual stitch meshes (or nearest stitch on a merged color-batch mesh / ghost future mesh)
     if (!this.onSelectStitch) return;
     const hits = this.raycaster.intersectObjects(this.solidGroup.children, true);
     if (hits.length > 0) {
@@ -299,25 +300,57 @@ export class CrochetViewport {
         return;
       }
       if (this.currentPattern && this.currentGeometry) {
-        const pt = firstHit.point;
         const maxStep = Math.max(
           0,
           Math.min(this.currentPattern.stitches.length - 1, this.settings.currentStep)
         );
-        let bestId = -1;
-        let bestDistSq = Infinity;
-        for (let i = 0; i <= maxStep; i++) {
-          const st = this.currentPattern.stitches[i];
-          if (this.settings.soloPieceId && st.pieceId !== this.settings.soloPieceId) continue;
-          const sp = this.getVec3(this.currentGeometry.positions, i);
-          const dSq = sp.distanceToSquared(pt);
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            bestId = st.id;
-          }
-        }
+        const bestId = findNearestStitchId(
+          this.currentPattern,
+          this.currentGeometry,
+          firstHit.point,
+          0,
+          maxStep,
+          this.settings.soloPieceId,
+          this.settings.leftHanded
+        );
         if (bestId >= 0) {
           this.onSelectStitch(bestId);
+        }
+      }
+      return;
+    }
+
+    // 3. Fall back to ghosted future stitches so clicking a ghosted area advances the slider forward
+    if (
+      this.settings.showGhostFuture &&
+      this.ghostGroup.children.length > 0 &&
+      this.currentPattern &&
+      this.currentGeometry
+    ) {
+      const prevLineThreshold = this.raycaster.params.Line.threshold;
+      const prevPointsThreshold = this.raycaster.params.Points.threshold;
+      this.raycaster.params.Line.threshold = 0.45;
+      this.raycaster.params.Points.threshold = 0.45;
+      const ghostHits = this.raycaster.intersectObjects(this.ghostGroup.children, true);
+      this.raycaster.params.Line.threshold = prevLineThreshold;
+      this.raycaster.params.Points.threshold = prevPointsThreshold;
+
+      if (ghostHits.length > 0) {
+        const maxStep = Math.max(
+          0,
+          Math.min(this.currentPattern.stitches.length - 1, this.settings.currentStep)
+        );
+        const bestGhostId = findNearestStitchId(
+          this.currentPattern,
+          this.currentGeometry,
+          ghostHits[0].point,
+          maxStep + 1,
+          this.currentPattern.stitches.length - 1,
+          this.settings.soloPieceId,
+          this.settings.leftHanded
+        );
+        if (bestGhostId >= 0) {
+          this.onSelectStitch(bestGhostId);
         }
       }
     }
