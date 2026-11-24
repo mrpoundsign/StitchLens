@@ -113,6 +113,7 @@ export class CrochetViewport {
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 2.5;
     this.controls.maxDistance = 120;
+    this.controls.zoomToCursor = true;
 
     // Warm studio 3-point + hemisphere lighting so yarn strands have crisp readable depth
     const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.15);

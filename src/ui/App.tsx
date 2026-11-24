@@ -467,6 +467,7 @@ export function App() {
       }
     );
     viewportRef.current = vp;
+    needsCameraFitRef.current = true;
 
     return () => {
       vp.dispose();
