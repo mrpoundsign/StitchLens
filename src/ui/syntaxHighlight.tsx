@@ -1,8 +1,9 @@
 import { ReactNode } from 'react';
+import { isYarnColorPhrase } from '../core/parser/colors';
 
 function renderHighlightedClause(text: string, keyPrefix: string): ReactNode[] {
   const tokenRegex =
-    /(\[(?:RS|WS|[a-zA-Z0-9\s#_-]+)\]|\b(?:BLO|FLO|PHT|PHD|FP|BP|CC|MR|MC|RS|WS)\b:?|\b(?:ch|chain|chains|sl\s*st|slip\s+stitch(?:es)?|sc|single\s+crochet(?:s)?|hdc|half\s+double\s+crochet(?:s)?|dc|double\s+crochet(?:s)?|tr|trc|treble|dtr|htr|inc|increase(?:s)?|dec|decrease(?:s)?|invdec|sc2tog|sc3tog|dc2tog|dc3tog|hdc2tog|fpdc|bpdc|fphdc|bphdc|fpsc|bpsc|fptr|bptr|fptrc|bptrc|fphtr|bphtr|fpdtr|bpdtr|fppb|bppb|fppma|bppma|fppa|bppa|bobble|puff|popcorn|cluster|picot|v-st|pb|pa|pma|pad|pd|pe|cad|cadenas?|aum|dism|pht|phd|am|anillo\s+m[aá]gico|magic\s+ring|magic\s+circle|turn|girar|join|unir|sk|skip|saltar)\b|\b\d+\s*(?:sc|hdc|dc|tr|htr|dtr|ch|sl\s*st|inc|dec|pb|pa|pma|pad|pd|cad|aum|dism)\b|(?:x|\*)\s*\d+|\b\d+\s*times\b)/gi;
+    /(\[(?:RS|WS|[a-zA-Z0-9\s#_-]+)\]|\b(?:BLO|FLO|PHT|PHD|FP|BP|CC|MR|MC|RS|WS)\b:?|\b(?:ch|chain|chains|sl\s*st|slip\s+stitch(?:es)?|sc|single\s+crochet(?:s)?|hdc|half\s+double\s+crochet(?:s)?|dc|double\s+crochet(?:s)?|tr|trc|treble|dtr|htr|inc|increase(?:s)?|dec|decrease(?:s)?|invdec|sc2tog|sc3tog|dc2tog|dc3tog|hdc2tog|fpdc|bpdc|fphdc|bphdc|fpsc|bpsc|fptr|bptr|fptrc|bptrc|fphtr|bphtr|fpdtr|bpdtr|fppb|bppb|fppma|bppma|fppa|bppa|bobble|puff|popcorn|cluster|picot|v-st|pb|pa|pma|pad|pd|pe|cad|cadenas?|aum|dism|pht|phd|am|anillo\s+m[aá]gico|magic\s+ring|magic\s+circle|turn|girar|join|unir|sk|skip|saltar)\b|\b\d+\s*(?:sc|hdc|dc|tr|htr|dtr|ch|sl\s*st|inc|dec|pb|pa|pma|pad|pd|cad|aum|dism)\b|(?:x|×|\*)\s*\d+|\brep(?:eat)?(?:\s+(?:this|that|it))?\s*(?:[x×*]\s*)?\d+\s*times?\b|\b\d+\s*times?\b)/gi;
 
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
@@ -21,7 +22,7 @@ function renderHighlightedClause(text: string, keyPrefix: string): ReactNode[] {
       /^(?:blo|flo|pht|phd|fp|bp|cc|rs|ws)/i.test(lower)
     ) {
       cls = 'syn-modifier';
-    } else if (/^(?:x|\*)\s*\d+|\d+\s*times$/i.test(lower)) {
+    } else if (/^(?:x|×|\*)\s*\d+|\d+\s*times?$|^rep(?:eat)?\b/i.test(lower)) {
       cls = 'syn-repeat';
     } else if (/^(?:turn|girar|join|unir|sk|skip|saltar)$/i.test(lower)) {
       cls = 'syn-keyword';
@@ -124,7 +125,7 @@ function computeHighlightedLine(
     }
   }
 
-  // 4. Standalone Colour / CC / Border line
+  // 4. Standalone Colour / CC / Border / Natural Yarn Color line
   if (
     /^(?:colou?r\s*:|change\s+colou?r\s+to\b|cc\s*:|border\s*:|edging\s*:)/i.test(trimmed)
   ) {
@@ -142,6 +143,20 @@ function computeHighlightedLine(
         </>
       );
     }
+  }
+
+  const naturalColorMatch = mainPart.match(
+    /^(\s*(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+)([#a-z0-9\s_-]+?)(\s+yarn\s*\.?\s*|\s*\.?\s*)$/i
+  );
+  if (naturalColorMatch && isYarnColorPhrase(naturalColorMatch[2])) {
+    return (
+      <>
+        <span className="syn-modifier">{naturalColorMatch[1]}</span>
+        {naturalColorMatch[2]}
+        {naturalColorMatch[3]}
+        {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+      </>
+    );
   }
 
   // 5. Row / Round / Numbered Instruction Line (or bare foundation chain line like "chain 30")

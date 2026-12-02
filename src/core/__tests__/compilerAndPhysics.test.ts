@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compilePattern } from '../compiler/virtualHook';
-import { resolveYarnColor } from '../parser/colors';
+import { isYarnColorPhrase, resolveYarnColor } from '../parser/colors';
 import {
   detectPatternDialect,
   transcribePatternDialect,
@@ -783,6 +783,137 @@ DomePiece [mint]:
     expect(computeGraphFingerprint(cBase, true)).not.toBe(
       computeGraphFingerprint(cBase, false)
     );
+  });
+
+  it('compiles natural-language multi-piece web patterns (prose, colors, repeats, and inline colons) with zero diagnostics', () => {
+    const webPattern = `Synthetic Sea Creature Pattern
+Fin 6x:
+
+Use dark pink yarn
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2-4: sc in all 6 st (6)
+Fasten off with a slip stitch.
+Press the fins flat.
+Paw 4x:
+
+Use pink yarn
+Rnd 1: start 8 sc in a magic ring (8)
+Rnd 2: sc in all 8 st (8)
+Rnd 3: (sc in next 2 st, dec) repeat 2 times (6)
+Rnd 4-6: sc in all 6 st (6)
+Fasten off with a slip stitch. Lightly stuff each paw.
+Press the top edge flat.
+Torso:
+
+Use pink yarn
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3: (sc in next st, inc in next st) repeat 6 times (18)
+Rnd 4: (sc in next 2 st, inc in next st) repeat 6 times (24)
+Rnd 5: sc in all 24 st (24)
+Rnd 6: (sc in next 3 st, inc in next st) repeat 6 times (30)
+Rnd 7-8: sc in all 30 st (30)
+Optional assembly note for attaching the fins on the next round.
+Rnd 9: sc in next 4 st, (going through the flattened fin stitches and the torso: sc in next 3 st) repeat this 3 times, sc in next 6 st, (going through the flattened fin stitches and the torso: sc in next 3 st) repeat this 3 times, sc in next 2 st (30)
+Rnd 10: sc in all 30 st (30)
+Attach the eyes by putting the safety eyes between rounds 3 and 4.
+Rnd 11: (sc in next 3 st, dec) repeat 6 times (24)
+Rnd 12: (sc in next st, dec) repeat 8 times (16)
+Rnd 13: sc in all 16 st (16)
+Rnd 14: (sc in next 3 st, inc in next st) repeat 4 times (20)
+Rnd 15: sc in next 3 st, going through the flattened paw stitches and the torso: sc in next 3 st, sc in next 11 st, going through the flattened paw stitches and the torso: sc in next 3 st (20)
+Stuff firmly before tapering.
+Rnd 16: (sc in next 4 st, inc in next st) repeat 4 times (24)
+Rnd 17-19: sc in all 24 st (24)
+Rnd 20: dec, sc in next st, dec, going through the flattened paw stitches and the torso: sc in next 3 st, sc in next st, dec, sc in next 2 st, dec, sc in next st, dec, sc in next st, dec, going through the flattened paw stitches and the torso: sc in next 3 st (18)
+Rnd 21: (sc in next st, dec) repeat 6 times (12)
+Rnd 22: sc in all 12 st (12)
+Rnd 23: (sc in next 2 st, dec) repeat 3 times (9)
+Rnd 24-25: sc in all 9 st (9)
+Rnd 26: (sc in next st, dec) repeat 3 times (6)
+Rnd 27: sc in all 6 st (6)
+Fasten off and weave tail closed.`;
+
+    const compiled = compilePattern(webPattern);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.pieces.map((p) => p.id)).toEqual(['fin_6x', 'paw_4x', 'torso']);
+
+    const [fin, paw, torso] = compiled.pieces;
+    expect(fin.stitchIds.length).toBe(1 + 6 * 4);
+    expect(paw.stitchIds.length).toBe(1 + 8 + 8 + 6 * 4);
+    expect(compiled.stitches[fin.stitchIds[0]].colorHex).toBe('#DB2777');
+    expect(compiled.stitches[paw.stitchIds[0]].colorHex).toBe('#F472B6');
+    expect(compiled.stitches[torso.stitchIds[0]].colorHex).toBe('#F472B6');
+
+    for (const row of compiled.rows) {
+      if (row.declaredCount !== null) {
+        expect(row.emittedStitchCount).toBe(row.declaredCount);
+      }
+    }
+
+    const geom = solveStitchGeometry(compiled);
+    for (let i = 0; i < geom.positions.length; i++) {
+      expect(Number.isFinite(geom.positions[i])).toBe(true);
+    }
+
+    const meanFinX =
+      fin.stitchIds.reduce((sum, id) => sum + geom.positions[id * 3], 0) / fin.stitchIds.length;
+    expect(Math.abs(meanFinX)).toBeLessThan(3);
+
+    for (const piece of compiled.pieces) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const id of piece.stitchIds) {
+        minX = Math.min(minX, geom.positions[id * 3]);
+        maxX = Math.max(maxX, geom.positions[id * 3]);
+        minY = Math.min(minY, geom.positions[id * 3 + 1]);
+        maxY = Math.max(maxY, geom.positions[id * 3 + 1]);
+        minZ = Math.min(minZ, geom.positions[id * 3 + 2]);
+        maxZ = Math.max(maxZ, geom.positions[id * 3 + 2]);
+      }
+      expect(maxX - minX).toBeGreaterThan(0.5);
+      expect(maxY - minY).toBeGreaterThan(0.5);
+      expect(maxZ - minZ).toBeGreaterThan(0.5);
+    }
+
+    // Leading title buffered onto first piece and safety eyes classified as embroider
+    expect(
+      compiled.annotations.some((a) => a.pieceId === 'fin_6x' && a.text.includes('Sea Creature'))
+    ).toBe(true);
+    expect(compiled.annotations.some((a) => a.pieceId === 'torso' && a.kind === 'embroider')).toBe(
+      true
+    );
+  });
+
+  it('guards color-phrase detection, 1-sc-in-all-N expansion, and from-hook colons against regressions', () => {
+    expect(isYarnColorPhrase('dark pink')).toBe(true);
+    expect(isYarnColorPhrase('pink')).toBe(true);
+    expect(isYarnColorPhrase('a yarn needle to sew')).toBe(false);
+    expect(isYarnColorPhrase('black safety eyes')).toBe(false);
+
+    const guardPattern = `Guard Piece:
+Use a yarn needle to sew later.
+With black safety eyes ready.
+Rnd 1: 6 sc in MR (6)
+Rnd 2: 1 sc in all 6 st (6)
+Rnd 3: 1 sc in next 6 st (6)
+`;
+    const compiledGuard = compilePattern(guardPattern);
+    expect(compiledGuard.diagnostics).toEqual([]);
+    expect(compiledGuard.pieces.length).toBe(1);
+    expect(compiledGuard.stitches[0].colorHex).toBe('#38BDF8');
+
+    const hookPattern = `Hook Piece:
+1. ch 7
+2. Starting in 2nd chain from hook: inc, 4 sc, inc (8)
+`;
+    const compiledHook = compilePattern(hookPattern);
+    expect(compiledHook.diagnostics).toEqual([]);
+    expect(compiledHook.rows[1].emittedStitchCount).toBe(8);
   });
 });
 

@@ -9,7 +9,7 @@ import {
   StitchKind,
 } from '../model/types';
 import { PatternAst, PieceAst, StatementNode, TargetMode } from './ast';
-import { DEFAULT_PIECE_PALETTE, resolveYarnColor } from './colors';
+import { DEFAULT_PIECE_PALETTE, isYarnColorPhrase, resolveYarnColor } from './colors';
 
 export interface ParseOptions {
   dialect?: CrochetDialect;
@@ -107,7 +107,7 @@ function mapStitchKind(rawToken: string, dialect: CrochetDialect): StitchKind | 
 
 function classifyMilestoneLine(trimmed: string): MilestoneAnnotation['kind'] | null {
   const lower = trimmed.toLowerCase();
-  if (/^(embroider|stitch\s+details|add\s+eyes|attach\s+safety\s+eyes|sew\s+face)\b/.test(lower)) {
+  if (/^(embroider|stitch\s+details|(?:add|attach|insert|place)\s+(?:the\s+)?(?:safety\s+)?eyes|sew\s+face)\b/.test(lower)) {
     return 'embroider';
   }
   if (/^(glue|hot\s+glue|fabric\s+glue)\b/.test(lower)) {
@@ -440,17 +440,20 @@ function parseTargetSuffix(
     return { core, target: { kind: 'chain_space' }, siteOverride };
   }
 
-  // "in next N sts / chs" -> expands count if core didn't specify a count!
+  // "in next N sts / chs" or "in all N st" -> expands count if core didn't specify a count (or specified 1)!
   const inNextCountMatch = working.match(
-    /\b(?:in|en)\s+(?:the\s+)?next\s+(\d+)\s*(?:sts?|stitches|chs?|chains|pts?|puntos?)\b/i
+    /\b(?:in|en)\s+(?:(?:the\s+)?(?:next|all|remaining|last|first)|each\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+)?)\s*(\d+)\s*(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)\b/i
   );
   if (inNextCountMatch) {
     const n = Number(inNextCountMatch[1]);
-    const core = working.slice(0, inNextCountMatch.index).trim();
-    // Prepend count if core has no number
-    const hasCount = /^\d+/.test(core);
+    let core = working.slice(0, inNextCountMatch.index).trim();
+    if (/^1\s*(?=[a-z])/i.test(core)) {
+      core = core.replace(/^1\s*/, `${n} `).trim();
+    } else if (!/^\d+/.test(core)) {
+      core = `${n} ${core}`;
+    }
     return {
-      core: hasCount ? core : `${n} ${core}`,
+      core,
       target: { kind: 'next_each' },
       siteOverride,
     };
@@ -471,9 +474,9 @@ function parseTargetSuffix(
     return { core, target: { kind: 'next_each' }, siteOverride };
   }
 
-  // "in each st around / across / to end", "in each", or trailing "around / across"
+  // "in each st around / across / to end", "in all sts", "in each", or trailing "around / across"
   const aroundMatch = working.match(
-    /\b(?:(?:in|en)\s+(?:each|cada)(?:\s+(?:st|stitch|ch|chain|pt|punto))?(?:\s+(?:around|across|to\s+end|alrededor))?|(?:around|across|alrededor))$/i
+    /\b(?:(?:in|en)\s+(?:each|all|every|cada)(?:\s+(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?))?(?:\s+(?:around|across|to\s+end|alrededor))?|(?:around|across|alrededor))$/i
   );
   if (aroundMatch) {
     let core = working.slice(0, aroundMatch.index).trim();
@@ -626,9 +629,11 @@ function parseStatementList(
       let leaveUnworked = 0;
       let sharedTarget: TargetMode | undefined;
 
-      const multMatch = suffix.match(/^(?:[x×*]\s*(\d+)|(\d+)\s*times?\b|rep(?:eat)?\s*(\d+)\s*times?\b)/i);
+      const multMatch = suffix.match(
+        /^(?:[x×*]\s*(\d+)|(\d+)\s*(?:times?\b|[x×]\b)|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
+      );
       if (multMatch) {
-        times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3]);
+        times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
       } else if (/\b(?:around|across|to\s+end|to\s+last)\b/i.test(suffix)) {
         times = 'around_or_end';
         const lastMatch = suffix.match(/to\s+last\s+(\d+)/i);
@@ -662,9 +667,11 @@ function parseStatementList(
       const innerBody = parseStatementList(innerText, lineNum, span.colStart + 1, dialect, diagnostics);
       let times: number | 'around_or_end' = 'around_or_end';
       let leaveUnworked = 0;
-      const multMatch = suffix.match(/(?:[x×*]\s*(\d+)|(\d+)\s*times?)/i);
+      const multMatch = suffix.match(
+        /(?:[x×*]\s*(\d+)|(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
+      );
       if (multMatch) {
-        times = Number(multMatch[1] ?? multMatch[2]);
+        times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
       } else {
         const lastMatch = suffix.match(/to\s+last\s+(\d+)/i);
         if (lastMatch) leaveUnworked = Number(lastMatch[1]);
@@ -677,6 +684,33 @@ function parseStatementList(
         span,
       });
       continue;
+    }
+
+    // 4.5 Inline descriptive prose prefix before a colon:
+    //     e.g. "going through the flattened gill stitches and the body: sc in next 3 st"
+    const colonIdx = rawClause.indexOf(':');
+    if (
+      colonIdx > 0 &&
+      !/^(?:cc|colou?r|change\s+(?:colou?r\s+)?to|switch\s+to|with\s+colou?r)\b/i.test(rawClause) &&
+      !/\b(?:ch|chain|cad|cadena)\s+(?:from\s+(?:the\s+)?hook|desde\s+el\s+gancho)\b/i.test(
+        rawClause.slice(0, colonIdx)
+      )
+    ) {
+      const afterColon = rawClause.slice(colonIdx + 1).trim();
+      if (afterColon.length > 0) {
+        const probeDiags: PatternDiagnostic[] = [];
+        const probeStmts = parseStatementList(
+          afterColon,
+          lineNum,
+          span.colStart + colonIdx + 1,
+          dialect,
+          probeDiags
+        );
+        if (probeStmts.length > 0 && probeDiags.length === 0) {
+          statements.push(...probeStmts);
+          continue;
+        }
+      }
     }
 
     // Split remaining simple connectors like "ch 1 and turn" on " and "
@@ -741,8 +775,16 @@ function parseStatementList(
         continue;
       }
 
+      // Strip benign leading action verbs before stitch counts / stitch names / magic ring
+      part = part
+        .replace(
+          /^(?:start(?:\s+with)?|begin(?:\s+with)?|make|work|crochet|place|put|do)\s+(?=(?:\d+|(?:a\s+)?magic\s+ring|mr|mc|sc|hdc|dc|tr|ch|chain|sl\s*st|slst|inc|dec|invdec|blo|flo|fp|bp|pb|pma|pa|pad|aum|dism|cad)\b)/i,
+          ''
+        )
+        .trim();
+
       // Standalone Magic Ring declaration: "magic ring" or "MR"
-      if (/^(?:mr|mc|magic\s+ring|magic\s+circle)$/i.test(part)) {
+      if (/^(?:(?:a|the)\s+)?(?:mr|mc|magic\s+ring|magic\s+circle)$/i.test(part)) {
         statements.push({
           type: 'stitch_op',
           stitch: 'magic_ring',
@@ -807,10 +849,13 @@ function parseStatementList(
         part = part.replace(/^(?:flo|phd|front\s+loop\s+only|por\s+hebra\s+delantera)\s+/i, '').trim();
       }
 
-      // Support "<token> x <N>" (e.g. "inc x 2", "dec x 6", "aum x 6", "dism x 6")
-      const trailingMultMatch = part.match(/^([a-z\s]+?)\s*[x×*]\s*(\d+)$/i);
+      // Support "<token> x <N>" and "<token> N times" (e.g. "inc x 2", "inc 6 times", "dec x 6", "aum x 6", "dism x 6")
+      const trailingMultMatch = part.match(
+        /^([a-z\s]+?)\s*(?:[x×*]\s*(\d+)|(?:rep(?:eat)?(?:\s+(?:this|that|it))?\s+)?(\d+)\s*times?)$/i
+      );
       if (trailingMultMatch) {
-        part = `${trailingMultMatch[2]} ${trailingMultMatch[1].trim()}`;
+        const mult = trailingMultMatch[2] ?? trailingMultMatch[3];
+        part = `${mult} ${trailingMultMatch[1].trim()}`;
       }
 
       // Support prose like "Make 12 sc in each leg for a total of 24 sc" -> extract total "24 sc"
@@ -1159,6 +1204,23 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
   const assemblies: AssemblyConstraint[] = [];
   const stems: StemSpec[] = [];
   const usedPieceIds = new Set<string>();
+  const pendingLeadingAnnotations: Array<
+    Omit<MilestoneAnnotation, 'afterStitchId' | 'pieceId'> & { afterRowIndex: number }
+  > = [];
+
+  const flushLeadingAnnotations = (piece: PieceAst): void => {
+    if (pendingLeadingAnnotations.length === 0) return;
+    for (const ann of pendingLeadingAnnotations) {
+      piece.annotations.push({
+        pieceId: piece.id,
+        kind: ann.kind,
+        text: ann.text,
+        sourceLine: ann.sourceLine,
+        afterRowIndex: ann.afterRowIndex,
+      });
+    }
+    pendingLeadingAnnotations.length = 0;
+  };
 
   const ensurePiece = (lineNum: number, name = 'Main Piece', colorHex?: string): PieceAst => {
     if (pieces.length === 0) {
@@ -1171,6 +1233,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
         annotations: [],
         sourceLine: lineNum,
       };
+      flushLeadingAnnotations(p);
       pieces.push(p);
       return p;
     }
@@ -1207,14 +1270,23 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     // 2. Milestone craft prose lines ("Embroider...", "Glue...", "Stuff firmly...", "Fasten off...")
     const milestoneKind = classifyMilestoneLine(trimmed);
     if (milestoneKind) {
-      const piece = ensurePiece(lineNum);
-      piece.annotations.push({
-        pieceId: piece.id,
-        kind: milestoneKind,
-        text: trimmed,
-        sourceLine: lineNum,
-        afterRowIndex: piece.rows.length - 1,
-      });
+      if (pieces.length === 0) {
+        pendingLeadingAnnotations.push({
+          kind: milestoneKind,
+          text: trimmed,
+          sourceLine: lineNum,
+          afterRowIndex: -1,
+        });
+      } else {
+        const piece = pieces[pieces.length - 1];
+        piece.annotations.push({
+          pieceId: piece.id,
+          kind: milestoneKind,
+          text: trimmed,
+          sourceLine: lineNum,
+          afterRowIndex: piece.rows.length - 1,
+        });
+      }
       continue;
     }
 
@@ -1238,25 +1310,39 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
           DEFAULT_PIECE_PALETTE[pieces.length % DEFAULT_PIECE_PALETTE.length];
 
         const id = slugifyPieceId(cleanedTitle, usedPieceIds);
-        pieces.push({
+        const newPiece: PieceAst = {
           id,
           name: cleanedTitle,
           initialColorHex: colorHex,
           rows: [],
           annotations: [],
           sourceLine: lineNum,
-        });
+        };
+        if (pieces.length === 0) {
+          flushLeadingAnnotations(newPiece);
+        }
+        pieces.push(newPiece);
         continue;
       }
     }
 
-    // 4. Standalone Colour / CC: / Border: lines without a row number!
-    //    e.g. "Colour: Golden Brown", "Change colour to White", "CC: to grey, sc a border around and do 2 sc at the corners"
+    // 4. Standalone Colour / CC: / Border: / Natural Yarn Color lines without a row number!
+    //    e.g. "Colour: Golden Brown", "Change colour to White", "Use dark pink yarn", "Use pink yarn"
     const standaloneColorMatch = trimmed.match(
       /^(?:colou?r\s*:\s*|change\s+colou?r\s+to\s+|cc\s*:\s*(?:to\s+)?)([#a-z0-9\s_-]+)$/i
     );
-    if (standaloneColorMatch) {
-      const resolved = resolveYarnColor(standaloneColorMatch[1].trim(), '');
+    const naturalColorMatch = !standaloneColorMatch
+      ? trimmed.match(
+          /^(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+([#a-z0-9\s_-]+?)(?:\s+yarn)?\.?$/i
+        )
+      : null;
+    const matchedColorName =
+      standaloneColorMatch?.[1].trim() ??
+      (naturalColorMatch && isYarnColorPhrase(naturalColorMatch[1])
+        ? naturalColorMatch[1].trim()
+        : null);
+    if (matchedColorName) {
+      const resolved = resolveYarnColor(matchedColorName, '');
       if (resolved) {
         const piece = ensurePiece(lineNum);
         if (piece.rows.length === 0) {
@@ -1270,7 +1356,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
               {
                 type: 'color_op',
                 colorHex: resolved,
-                colorName: standaloneColorMatch[1].trim(),
+                colorName: matchedColorName,
                 span: { line: lineNum, colStart: 1, colEnd: trimmed.length + 1 },
               },
             ],
@@ -1393,14 +1479,23 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
 
     // 6. Fallback: any unrecognized line beginning (no row/round number, no header colon, no color/border/directive)
     //    is treated as a freeform comment/note so pattern authors can write natural prose notes anywhere without syntax prefixes.
-    const piece = ensurePiece(lineNum);
-    piece.annotations.push({
-      pieceId: piece.id,
-      kind: 'note',
-      text: trimmed,
-      sourceLine: lineNum,
-      afterRowIndex: piece.rows.length - 1,
-    });
+    if (pieces.length === 0) {
+      pendingLeadingAnnotations.push({
+        kind: 'note',
+        text: trimmed,
+        sourceLine: lineNum,
+        afterRowIndex: -1,
+      });
+    } else {
+      const piece = pieces[pieces.length - 1];
+      piece.annotations.push({
+        pieceId: piece.id,
+        kind: 'note',
+        text: trimmed,
+        sourceLine: lineNum,
+        afterRowIndex: piece.rows.length - 1,
+      });
+    }
   }
 
   return {

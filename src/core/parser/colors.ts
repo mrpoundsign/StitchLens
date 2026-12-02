@@ -103,8 +103,23 @@ export function resolveYarnColor(raw: string, fallback = '#38BDF8'): string {
   if (cleaned === 'light brown') return '#B07D52';
   if (cleaned === 'golden brown') return '#B45309';
   if (cleaned === 'skin tone' || cleaned === 'skin' || cleaned === 'flesh') return '#FDBA74';
+  if (cleaned === 'dark pink') return '#DB2777';
+  if (cleaned === 'light pink' || cleaned === 'baby pink' || cleaned === 'pastel pink') {
+    return '#FBCFE8';
+  }
+  if (cleaned === 'hot pink') return '#EC4899';
   if (cleaned === 'dark green') return '#15803D';
+  if (cleaned === 'light green') return '#86EFAC';
+  if (cleaned === 'dark blue') return '#1E3A8A';
   if (cleaned === 'light blue') return '#7DD3FC';
+  if (cleaned === 'dark red') return '#991B1B';
+  if (cleaned === 'dark purple') return '#6B21A8';
+  if (cleaned === 'light purple') return '#D8B4FE';
+  if (cleaned === 'light yellow') return '#FEF08A';
+  if (cleaned === 'dark yellow') return '#CA8A04';
+  if (cleaned === 'dark orange') return '#C2410C';
+  if (cleaned === 'light orange') return '#FDBA74';
+  if (cleaned === 'dark teal') return '#0F766E';
   if (cleaned === 'dark grey' || cleaned === 'dark gray') return '#475569';
   if (cleaned === 'light grey' || cleaned === 'light gray') return '#CBD5E1';
 
@@ -115,4 +130,43 @@ export function resolveYarnColor(raw: string, fallback = '#38BDF8'): string {
     }
   }
   return fallback;
+}
+
+const COLOR_SHADE_MODIFIERS = new Set([
+  'dark',
+  'light',
+  'bright',
+  'pale',
+  'soft',
+  'deep',
+  'pastel',
+  'baby',
+  'hot',
+  'warm',
+  'cool',
+  'golden',
+  'muted',
+  'dusty',
+  'skin',
+  'tone',
+  'flesh',
+]);
+
+/**
+ * Returns true only when `raw` is a hex color or a 1-3 word yarn color phrase
+ * (e.g. "dark pink", "pink") rather than arbitrary prose containing a color word
+ * (e.g. "black safety eyes", "a yarn needle to sew").
+ */
+export function isYarnColorPhrase(raw: string): boolean {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return false;
+  if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(cleaned)) {
+    return true;
+  }
+  const words = cleaned.split(/[\s_-]+/).filter(Boolean);
+  if (words.length === 0 || words.length > 3) return false;
+  if (!words.every((w) => w in YARN_COLORS || COLOR_SHADE_MODIFIERS.has(w))) {
+    return false;
+  }
+  return resolveYarnColor(cleaned, '') !== '';
 }

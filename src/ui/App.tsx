@@ -419,6 +419,14 @@ export function App() {
     () => (soloPieceId ? compiled.pieces.find((p) => p.id === soloPieceId) ?? null : null),
     [compiled.pieces, soloPieceId]
   );
+  const effectiveSoloPieceId = soloPieceObj?.id ?? null;
+
+  useEffect(() => {
+    if (soloPieceId !== null && !soloPieceObj) {
+      setSoloPieceId(null);
+    }
+  }, [soloPieceId, soloPieceObj]);
+
   const scopeMinStep =
     soloPieceObj && soloPieceObj.stitchIds.length > 0 ? soloPieceObj.stitchIds[0] : 0;
   const scopeMaxStep =
@@ -455,7 +463,7 @@ export function App() {
         currentStep: clampedStep,
         showGhostFuture,
         leftHanded,
-        soloPieceId,
+        soloPieceId: effectiveSoloPieceId,
         autoFollowHook,
         isDarkTheme,
       },
@@ -537,6 +545,9 @@ export function App() {
   }, [compiled, stuffingOverride]);
 
   const prevStitchCountRef = useRef<number>(compiled.stitches.length);
+  const prevPieceIdsRef = useRef<Set<string>>(
+    new Set(compiled.pieces.filter((p) => p.stitchIds.length > 0).map((p) => p.id))
+  );
 
   // Push new pattern + geometry into Three.js Viewport only once per solved frame
   useEffect(() => {
@@ -546,7 +557,19 @@ export function App() {
     const transitionedFromEmpty =
       prevStitchCountRef.current === 0 && solvedPattern.stitches.length > 0;
     prevStitchCountRef.current = solvedPattern.stitches.length;
-    const shouldFit = needsCameraFitRef.current || transitionedFromEmpty;
+
+    const prevPieceIds = prevPieceIdsRef.current;
+    const nextPieceIds = new Set(
+      solvedPattern.pieces.filter((p) => p.stitchIds.length > 0).map((p) => p.id)
+    );
+    const piecesCompletelyReplaced =
+      prevPieceIds.size > 0 &&
+      nextPieceIds.size > 0 &&
+      ![...nextPieceIds].some((id) => prevPieceIds.has(id));
+    prevPieceIdsRef.current = nextPieceIds;
+
+    const shouldFit =
+      needsCameraFitRef.current || transitionedFromEmpty || piecesCompletelyReplaced;
     needsCameraFitRef.current = false;
     vp.setData(
       solvedPattern,
@@ -557,7 +580,7 @@ export function App() {
         currentStep: clampedStep,
         showGhostFuture,
         leftHanded,
-        soloPieceId,
+        soloPieceId: effectiveSoloPieceId,
         autoFollowHook,
         isDarkTheme,
       },
@@ -573,7 +596,7 @@ export function App() {
       currentStep: clampedStep,
       showGhostFuture,
       leftHanded,
-      soloPieceId,
+      soloPieceId: effectiveSoloPieceId,
       autoFollowHook,
       isDarkTheme,
     });
@@ -583,7 +606,7 @@ export function App() {
     clampedStep,
     showGhostFuture,
     leftHanded,
-    soloPieceId,
+    effectiveSoloPieceId,
     autoFollowHook,
     isDarkTheme,
   ]);
@@ -1312,6 +1335,17 @@ export function App() {
                     ) {
                       e.preventDefault();
                       void loadTxtFile(file);
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const ta = e.currentTarget;
+                    if (
+                      ta.value.trim().length === 0 ||
+                      (ta.selectionStart === 0 && ta.selectionEnd === ta.value.length)
+                    ) {
+                      needsCameraFitRef.current = true;
+                      setSoloPieceId(null);
+                      setCurrentStep(999999);
                     }
                   }}
                   onChange={(e) => {
