@@ -33,7 +33,9 @@ export function SyntaxGuideDialog({ dialogRef }: Props) {
         <ul>
           <li>
             <strong>Pieces:</strong> End a title line with a colon (e.g.{' '}
-            <code>Shield [royal]:</code>, <code>Sword [silver]:</code>, <code>Head [tan]:</code>).
+            <code>Shield [royal]:</code>, <code>Legs 4x:</code>, <code>Head [tan]:</code>).
+            Leading titles or notes before the first header attach cleanly to the first piece
+            without creating an empty piece.
           </li>
           <li>
             <strong>Numbered Lines:</strong> <code>Rnd 1: ...</code>, <code>Row 2: ...</code>,{' '}
@@ -58,6 +60,14 @@ export function SyntaxGuideDialog({ dialogRef }: Props) {
             <strong>Increases &amp; Decreases:</strong> <code>inc</code>, <code>2 inc</code>,{' '}
             <code>3 sc in same st</code>, <code>dec</code> / <code>invdec</code> /{' '}
             <code>sc2tog</code> / <code>dc2tog</code>.
+          </li>
+          <li>
+            <strong>Web-Pattern Phrasing &amp; Repeats:</strong> Natural web copy/paste phrasing
+            like <code>start 6 sc in a magic ring</code>, <code>sc in all 6 st</code>,{' '}
+            <code>sc in next 3 st</code>, <code>inc 6 times</code>,{' '}
+            <code>(sc in next 2 st, dec) repeat 2 times</code>, <code>repeat this 3 times</code>,
+            and inline descriptive prefixes before a colon (e.g.{' '}
+            <code>going through both layers: sc in next 3 st</code>).
           </li>
           <li>
             <strong>Loops &amp; Posts:</strong> <code>BLO</code> (back loop only), <code>FLO</code>{' '}
@@ -85,17 +95,20 @@ export function SyntaxGuideDialog({ dialogRef }: Props) {
           </li>
           <li>
             <strong>Timeline Craft Milestones:</strong> Lines starting with <code>Note: ...</code>,{' '}
-            <code>Tip: ...</code>, <code>Embroider...</code>, <code>Stuff...</code>,{' '}
-            <code>Fasten off</code>, or freeform notes appear as helpful callout cards in the 3D
-            scrubber when you reach that step.
+            <code>Tip: ...</code>, <code>Embroider...</code>, <code>Attach the eyes...</code>{' '}
+            (safety eyes), <code>Stuff...</code>, <code>Fasten off</code>, or freeform notes appear
+            as helpful callout cards in the 3D scrubber when you reach that step.
           </li>
         </ul>
 
         <h3>4. Colorwork, Assembly &amp; &ldquo;Glue&rdquo; Instructions</h3>
         <ul>
           <li>
-            <strong>Color Changes:</strong> Whole-row <code>CC: to gold</code> or mid-round tapestry
-            tags like <code>8 sc, [brown] 6 sc, [tan] 10 sc</code>.
+            <strong>Color Changes:</strong> Whole-row <code>CC: to gold</code>,{' '}
+            <code>Colour: Golden Brown</code>, natural yarn lines like{' '}
+            <code>Use dark pink yarn</code>, <code>Use pink yarn</code>, or{' '}
+            <code>Switch to brown yarn</code>, and mid-round tapestry tags like{' '}
+            <code>8 sc, [brown] 6 sc, [tan] 10 sc</code>.
           </li>
           <li>
             <strong>Plain-English Assembly &amp; 3D Click-to-Pin:</strong>
