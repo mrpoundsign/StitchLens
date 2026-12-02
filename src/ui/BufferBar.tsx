@@ -279,7 +279,18 @@ export function BufferBar({
                 aria-label="New pattern buffer"
                 title="New buffer"
               >
-                +
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 3v10M3 8h10" />
+                </svg>
               </button>
               <button
                 type="button"

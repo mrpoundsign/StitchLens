@@ -39,6 +39,15 @@ import {
   updateBufferContent,
 } from '../utils/patternBuffers';
 import type { SimWorkerRequest, SimWorkerResponse } from '../workers/sim.worker';
+import {
+  clampNumber,
+  EditorLayoutMode,
+  getEditorLineHeight,
+  loadWorkspacePrefs,
+  MobilePaneMode,
+  saveWorkspacePrefs,
+  WorkspacePrefs,
+} from '../utils/workspacePrefs';
 import { AboutCreditsDialog } from './AboutCreditsDialog';
 import { BufferBar } from './BufferBar';
 import { ExampleGalleryDialog } from './ExampleGalleryDialog';
@@ -137,11 +146,10 @@ export function App() {
 
   const [currentStep, setCurrentStep] = useState<number>(999999);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [mobileTab, setMobileTab] = useState<'both' | 'viewport'>('both');
+  const [mobilePane, setMobilePane] = useState<MobilePaneMode>('editor');
   const [isDarkTheme, setIsDarkTheme] = useState<boolean>(detectDarkTheme);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [editorWidth, setEditorWidth] = useState<number>(420);
-  const [outlineHeight, setOutlineHeight] = useState<number>(210);
+  const [workspacePrefs, setWorkspacePrefs] = useState<WorkspacePrefs>(() => loadWorkspacePrefs());
   const [draggingAxis, setDraggingAxis] = useState<'col' | 'row' | null>(null);
   const [pinningPieceId, setPinningPieceId] = useState<string | null>(null);
   const [hoveredDiagLine, setHoveredDiagLine] = useState<{ line: number; topPx: number } | null>(
@@ -155,10 +163,34 @@ export function App() {
   const colorModeSelectId = useId();
   const pinPieceSelectId = useId();
   const soloPieceSelectId = useId();
+  const morePopoverId = useId();
+  const filePopoverId = useId();
+  const viewPopoverId = useId();
 
   const galleryModal = useLightDismissDialog();
   const guideModal = useLightDismissDialog();
   const aboutModal = useLightDismissDialog();
+
+  const morePopoverRef = useRef<HTMLDivElement | null>(null);
+  const filePopoverRef = useRef<HTMLDivElement | null>(null);
+  const viewPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const editorFontSize = workspacePrefs.editorFontSize;
+  const editorLineHeight = getEditorLineHeight(editorFontSize);
+  const editorPadTop = 10;
+
+  useEffect(() => {
+    saveWorkspacePrefs(workspacePrefs);
+  }, [workspacePrefs]);
+
+  const closePopover = useCallback((ref: React.RefObject<HTMLDivElement | null>) => {
+    const el = ref.current as (HTMLDivElement & { hidePopover?: () => void }) | null;
+    try {
+      el?.hidePopover?.();
+    } catch {
+      // Ignore when already closed
+    }
+  }, []);
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const editorPaneRef = useRef<HTMLElement | null>(null);
@@ -466,6 +498,7 @@ export function App() {
         soloPieceId: effectiveSoloPieceId,
         autoFollowHook,
         isDarkTheme,
+        showPieceLabels: workspacePrefs.showPieceLabels,
       },
       (clickedStitchId) => {
         onStitchClickRef.current(clickedStitchId);
@@ -583,6 +616,7 @@ export function App() {
         soloPieceId: effectiveSoloPieceId,
         autoFollowHook,
         isDarkTheme,
+        showPieceLabels: workspacePrefs.showPieceLabels,
       },
       shouldFit
     );
@@ -599,6 +633,7 @@ export function App() {
       soloPieceId: effectiveSoloPieceId,
       autoFollowHook,
       isDarkTheme,
+      showPieceLabels: workspacePrefs.showPieceLabels,
     });
   }, [
     viewMode,
@@ -609,6 +644,7 @@ export function App() {
     effectiveSoloPieceId,
     autoFollowHook,
     isDarkTheme,
+    workspacePrefs.showPieceLabels,
   ]);
 
   // Step-by-step Play timer
@@ -627,9 +663,17 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [isPlaying, scopeMinStep, scopeMaxStep]);
 
-  // Global keyboard arrow shortcuts when focus isn't inside the pattern textarea, tablist, or modal dialog
+  // Global keyboard shortcuts (Ctrl/Alt+Shift+E toggles Focus Editor; arrow/space scrub when outside inputs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.altKey) && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setWorkspacePrefs((prev) => ({
+          ...prev,
+          editorLayout: prev.editorLayout === 'focus' ? 'split' : 'focus',
+        }));
+        return;
+      }
       const targetEl = e.target as HTMLElement | null;
       const tag = targetEl?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
@@ -926,8 +970,10 @@ export function App() {
     ta.setSelectionRange(offset, offset + lineLen);
 
     if (scrollEl) {
-      const lineHeightPx = 22;
-      const targetTop = Math.max(0, (lineNum - 1) * lineHeightPx - scrollEl.clientHeight * 0.32);
+      const targetTop = Math.max(
+        0,
+        editorPadTop + (lineNum - 1) * editorLineHeight - scrollEl.clientHeight * 0.32
+      );
       scrollEl.scrollTop = targetTop;
     }
   };
@@ -1014,11 +1060,17 @@ export function App() {
   const startColResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = editorWidth;
+    const startW =
+      editorPaneRef.current?.getBoundingClientRect().width ?? workspacePrefs.editorWidth;
     setDraggingAxis('col');
     const onMove = (ev: PointerEvent) => {
-      const maxW = Math.max(320, Math.floor(window.innerWidth * 0.65));
-      setEditorWidth(Math.max(260, Math.min(maxW, startW + (ev.clientX - startX))));
+      const maxW = Math.max(360, Math.floor(window.innerWidth * 0.78));
+      const nextW = clampNumber(startW + (ev.clientX - startX), 280, maxW, 480);
+      setWorkspacePrefs((prev) => ({
+        ...prev,
+        editorLayout: 'split',
+        editorWidth: nextW,
+      }));
     };
     const onUp = () => {
       setDraggingAxis(null);
@@ -1032,12 +1084,17 @@ export function App() {
   const startRowResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startY = e.clientY;
-    const startH = outlineHeight;
+    const startH = workspacePrefs.outlineHeight;
     setDraggingAxis('row');
     const onMove = (ev: PointerEvent) => {
       const paneH = editorPaneRef.current?.clientHeight ?? 600;
-      const maxH = Math.max(140, Math.floor(paneH * 0.72));
-      setOutlineHeight(Math.max(76, Math.min(maxH, startH - (ev.clientY - startY))));
+      const maxH = Math.max(140, Math.floor(paneH * 0.65));
+      const nextH = clampNumber(startH - (ev.clientY - startY), 72, maxH, 148);
+      setWorkspacePrefs((prev) => ({
+        ...prev,
+        outlineCollapsed: false,
+        outlineHeight: nextH,
+      }));
     };
     const onUp = () => {
       setDraggingAxis(null);
@@ -1048,13 +1105,32 @@ export function App() {
     window.addEventListener('pointerup', onUp);
   };
 
+  const setEditorLayout = (editorLayout: EditorLayoutMode) => {
+    setWorkspacePrefs((prev) => ({ ...prev, editorLayout }));
+  };
+
+  const stepEditorFontSize = (delta: -1 | 1) => {
+    setWorkspacePrefs((prev) => ({
+      ...prev,
+      editorFontSize: clampNumber(prev.editorFontSize + delta, 11, 18, 13),
+    }));
+  };
+
+  const errorDiagCount = compiled.diagnostics.filter((d) => d.severity === 'error').length;
+  const canDockOutlineSide =
+    workspacePrefs.editorLayout !== 'split' || workspacePrefs.editorWidth >= 560;
+  const effectiveOutlineDock =
+    !workspacePrefs.outlineCollapsed && canDockOutlineSide && workspacePrefs.outlineDock === 'side'
+      ? 'side'
+      : 'bottom';
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-mobile-pane={mobilePane}>
       <header className="top-header">
         <div className="brand-lockup">
           <svg
-            width="26"
-            height="26"
+            width="24"
+            height="24"
             viewBox="0 0 64 64"
             aria-hidden="true"
             style={{ flexShrink: 0 }}
@@ -1070,68 +1146,210 @@ export function App() {
             />
           </svg>
           <h1>StitchLens</h1>
-          <span className="brand-badge">v0.0.8 &middot; 3D Crochet Visualizer</span>
+          <span className="brand-badge">v0.0.8</span>
+        </div>
+
+        <div className="mobile-only segmented-group" role="group" aria-label="Workspace view">
+          {(['editor', 'viewport', 'split'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`btn btn-seg ${mobilePane === mode ? 'btn-active' : ''}`}
+              aria-pressed={mobilePane === mode}
+              onClick={() => setMobilePane(mode)}
+            >
+              {mode === 'editor' ? 'Editor' : mode === 'viewport' ? '3D' : 'Split'}
+            </button>
+          ))}
         </div>
 
         <div className="header-actions">
-          <a href="../" className="btn">
-            Home
-          </a>
           <button
             type="button"
-            className="btn mobile-only"
-            onClick={() => setMobileTab((m) => (m === 'both' ? 'viewport' : 'both'))}
+            className="btn btn-primary desktop-only-inline"
+            onClick={galleryModal.openModal}
           >
-            {mobileTab === 'both' ? 'Full 3D View' : 'Show Pattern Editor'}
+            Examples ({EXAMPLE_PATTERNS.length})
           </button>
 
-          <button type="button" className="btn btn-primary" onClick={galleryModal.openModal}>
-            Examples ({EXAMPLE_PATTERNS.length} CC0)
-          </button>
-
-          <button type="button" className="btn" onClick={guideModal.openModal}>
+          <button
+            type="button"
+            className="btn desktop-only-inline"
+            onClick={guideModal.openModal}
+          >
             Syntax Guide
           </button>
 
-          <button type="button" className="btn" onClick={aboutModal.openModal}>
-            About &amp; Credits
-          </button>
-
-          <button type="button" className="btn" onClick={() => void handleShareLink()}>
-            Share Link
-          </button>
-
-          <a
-            href="https://github.com/mrpoundsign/StitchLens/issues"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-report-issue"
+          <button
+            type="button"
+            className="btn desktop-only-inline"
+            onClick={() => void handleShareLink()}
           >
-            ! Report Issue (v0.0.8)
-          </a>
+            Share
+          </button>
+
+          <button
+            type="button"
+            className="btn desktop-only-inline"
+            onClick={handleToggleTheme}
+            aria-label={isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              {isDarkTheme ? (
+                <>
+                  <circle cx="8" cy="8" r="3" />
+                  <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+                </>
+              ) : (
+                <path d="M13.2 10.4A5.5 5.5 0 0 1 5.6 2.8a5.5 5.5 0 1 0 7.6 7.6Z" />
+              )}
+            </svg>
+            <span>{isDarkTheme ? 'Light' : 'Dark'}</span>
+          </button>
 
           <button
             type="button"
             className="btn"
-            onClick={handleToggleTheme}
-            aria-label={isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme'}
+            aria-label="More navigation and links"
+            {...({ popoverTarget: morePopoverId } as Record<string, string>)}
           >
-            {isDarkTheme ? 'Light Theme' : 'Dark Theme'}
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <circle cx="3.5" cy="8" r="1.25" />
+              <circle cx="8" cy="8" r="1.25" />
+              <circle cx="12.5" cy="8" r="1.25" />
+            </svg>
+            <span className="desktop-only-inline">More</span>
           </button>
+
+          <div
+            ref={morePopoverRef}
+            id={morePopoverId}
+            className="action-popover"
+            {...({ popover: 'auto' } as Record<string, string>)}
+          >
+            <button
+              type="button"
+              className="popover-item mobile-only-flex"
+              onClick={() => {
+                closePopover(morePopoverRef);
+                galleryModal.openModal();
+              }}
+            >
+              Examples ({EXAMPLE_PATTERNS.length})
+            </button>
+            <button
+              type="button"
+              className="popover-item mobile-only-flex"
+              onClick={() => {
+                closePopover(morePopoverRef);
+                guideModal.openModal();
+              }}
+            >
+              Syntax Guide
+            </button>
+            <button
+              type="button"
+              className="popover-item mobile-only-flex"
+              onClick={() => {
+                closePopover(morePopoverRef);
+                void handleShareLink();
+              }}
+            >
+              Share Link
+            </button>
+            <button
+              type="button"
+              className="popover-item mobile-only-flex"
+              onClick={() => {
+                closePopover(morePopoverRef);
+                handleToggleTheme();
+              }}
+            >
+              {isDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+            </button>
+            <a
+              href="../"
+              className="popover-item"
+              onClick={() => closePopover(morePopoverRef)}
+            >
+              Home Landing Page
+            </a>
+            <button
+              type="button"
+              className="popover-item"
+              onClick={() => {
+                closePopover(morePopoverRef);
+                aboutModal.openModal();
+              }}
+            >
+              About &amp; Credits
+            </button>
+            <a
+              href="https://github.com/mrpoundsign/StitchLens/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="popover-item popover-item-caution"
+              onClick={() => closePopover(morePopoverRef)}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 2.2 14.2 13H1.8L8 2.2Z" />
+                <path d="M8 6.3v3.2M8 11.4h.01" />
+              </svg>
+              <span>Report Issue</span>
+            </a>
+          </div>
         </div>
       </header>
 
       <main
         className="workspace-main"
-        data-mobile-tab={mobileTab}
-        style={{ '--editor-width': `${editorWidth}px` } as React.CSSProperties}
+        data-mobile-pane={mobilePane}
+        data-editor-layout={workspacePrefs.editorLayout}
+        style={{ '--editor-width': `${workspacePrefs.editorWidth}px` } as React.CSSProperties}
       >
         {/* Left Pane: Multi-Buffer Tabs + Live Crochet Scratchpad + Stitch-Count Outline */}
         <aside
           ref={editorPaneRef}
           className="editor-pane"
           aria-label="Pattern Scratchpad and Row Counts"
-          style={{ '--outline-height': `${outlineHeight}px` } as React.CSSProperties}
+          data-outline-collapsed={workspacePrefs.outlineCollapsed}
+          data-outline-dock={effectiveOutlineDock}
+          style={
+            {
+              '--outline-height': `${workspacePrefs.outlineHeight}px`,
+              '--editor-font-size': `${editorFontSize}px`,
+              '--editor-line-height': `${editorLineHeight}px`,
+              '--editor-gutter-width': editorFontSize <= 12 ? '3.15rem' : '3.5rem',
+              '--editor-pad-top': `${editorPadTop}px`,
+            } as React.CSSProperties
+          }
         >
           <BufferBar
             buffers={bufferStore.buffers}
@@ -1150,426 +1368,588 @@ export function App() {
             aria-labelledby={activeTabId}
           >
             <div className="pane-toolbar">
-            <div className="pane-toolbar-group">
-              <label htmlFor={dialectSelectId} style={{ fontSize: '0.76rem', fontWeight: 600 }}>
-                Terms:
-              </label>
-              <select
-                id={dialectSelectId}
-                className="select-compact"
-                value={dialect}
-                onChange={(e) => handleChangeDialect(e.target.value as CrochetDialect)}
-              >
-                <option value="US">US Terms (sc / dc)</option>
-                <option value="UK">UK Terms (dc / tr)</option>
-                <option value="ES">ES Terms (pb / pa / aum)</option>
-              </select>
-            </div>
-
-            <div className="pane-toolbar-group">
-              {implicitTurnRows.length > 0 && (
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ fontSize: '0.73rem', paddingBlock: '0.2rem', paddingInline: '0.5rem' }}
-                  onClick={handleInsertExplicitTurns}
+              <div className="pane-toolbar-group">
+                <label htmlFor={dialectSelectId} className="visually-hidden">
+                  Crochet terminology
+                </label>
+                <select
+                  id={dialectSelectId}
+                  className="select-compact"
+                  value={dialect}
+                  onChange={(e) => handleChangeDialect(e.target.value as CrochetDialect)}
                 >
-                  + Fix {implicitTurnRows.length} Omitted Turns
-                </button>
-              )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".txt,text/plain"
-                className="visually-hidden"
-                aria-label="Load pattern from .txt file"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    void loadTxtFile(file);
-                  }
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
-                className="btn"
-                style={{ fontSize: '0.73rem', paddingBlock: '0.2rem', paddingInline: '0.5rem' }}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Load .txt
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ fontSize: '0.73rem', paddingBlock: '0.2rem', paddingInline: '0.5rem' }}
-                onClick={handleSaveTxtFile}
-              >
-                Save .txt
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ fontSize: '0.73rem', paddingBlock: '0.2rem', paddingInline: '0.5rem' }}
-                onClick={() => {
-                  void navigator.clipboard.writeText(patternText);
-                  showToast('Pattern text copied to clipboard!');
-                }}
-              >
-                Copy Text
-              </button>
-            </div>
-          </div>
+                  <option value="US">US Terms</option>
+                  <option value="UK">UK Terms</option>
+                  <option value="ES">ES Terms</option>
+                </select>
 
-          <div
-            className="editor-highlight-stack"
-            onMouseLeave={scheduleCloseDiagHover}
-          >
-            <div
-              ref={editorScrollViewportRef}
-              className="editor-scroll-viewport"
-              onScroll={() => setHoveredDiagLine(null)}
-            >
-              <div
-                ref={lineGutterRef}
-                className="pattern-line-gutter"
-                aria-hidden="true"
-              >
-                {highlightedLines.map((_, idx) => {
-                  const lineNum = idx + 1;
-                  const sev = lineSeverityMap.get(lineNum);
-                  const diags = lineDiagnosticsMap.get(lineNum);
-                  return (
-                    <span
-                      key={lineNum}
-                      className={`gutter-line-num ${sev ? `gutter-line-diag-${sev} gutter-line-has-diag` : ''}`}
-                      title={diags ? diags.map((d) => d.message).join('\n') : undefined}
-                      onMouseEnter={(e) => {
-                        if (!diags) return;
-                        const stackRect = e.currentTarget
-                          .closest('.editor-highlight-stack')
-                          ?.getBoundingClientRect();
-                        const rowRect = e.currentTarget.getBoundingClientRect();
-                        const topPx = stackRect ? rowRect.bottom - stackRect.top + 2 : 28;
-                        openDiagHover(lineNum, topPx);
-                      }}
-                      onClick={() => {
-                        if (diags) {
-                          jumpEditorToLine(lineNum);
-                        }
-                      }}
-                    >
-                      {sev && (
-                        <span
-                          className={`gutter-diag-marker gutter-diag-marker-${sev}`}
-                          aria-hidden="true"
-                        >
-                          {sev === 'error' ? '!' : sev === 'warning' ? '?' : 'i'}
-                        </span>
-                      )}
-                      <span>{lineNum}</span>
-                    </span>
-                  );
-                })}
-              </div>
-              <div className="editor-code-grid">
-                <pre
-                  ref={highlightBackdropRef}
-                  className="pattern-highlight-backdrop"
-                  aria-hidden="true"
-                >
-                  {highlightedLines.map((node, idx) => {
-                    const sev = lineSeverityMap.get(idx + 1);
-                    return (
-                      <div
-                        key={idx}
-                        className={`backdrop-line ${sev ? `backdrop-line-diag-${sev}` : ''}`}
-                      >
-                        {node}
-                      </div>
-                    );
-                  })}
-                </pre>
-                <textarea
-                  ref={textareaRef}
-                  className="pattern-textarea"
-                  aria-label="Crochet pattern instructions"
-                  placeholder={
-                    'Paste or type a crochet pattern here, drop a .txt file, or click "Examples (11 CC0)" above...\n\nExample:\nHead [tan]:\n1. 6 sc in a magic ring (6)\n2. 6 inc (12)\n3. (sc, inc) x 6 (18)'
-                  }
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  value={patternText}
-                  onMouseMove={(e) => {
-                    if (compiled.diagnostics.length === 0) return;
-                    const ta = textareaRef.current;
-                    const stackEl = ta?.closest('.editor-highlight-stack');
-                    if (!ta || !stackEl) return;
-                    const taRect = ta.getBoundingClientRect();
-                    const stackRect = stackEl.getBoundingClientRect();
-                    const padTop = 14;
-                    const lineHeight = 22;
-                    const relY = e.clientY - taRect.top - padTop;
-                    const lineNum = Math.floor(relY / lineHeight) + 1;
-                    if (lineDiagnosticsMap.has(lineNum)) {
-                      const lineBottomInStack =
-                        taRect.top - stackRect.top + padTop + lineNum * lineHeight + 2;
-                      openDiagHover(
-                        lineNum,
-                        Math.max(24, Math.min(stackRect.height - 40, lineBottomInStack))
-                      );
-                    } else if (hoveredDiagLine !== null) {
-                      scheduleCloseDiagHover();
-                    }
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                  }}
-                  onDrop={(e) => {
-                    const file = e.dataTransfer?.files?.[0];
-                    if (
-                      file &&
-                      (file.name.toLowerCase().endsWith('.txt') || file.type === 'text/plain')
-                    ) {
-                      e.preventDefault();
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="visually-hidden"
+                  aria-label="Load pattern from .txt file"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
                       void loadTxtFile(file);
                     }
-                  }}
-                  onPaste={(e) => {
-                    const ta = e.currentTarget;
-                    if (
-                      ta.value.trim().length === 0 ||
-                      (ta.selectionStart === 0 && ta.selectionEnd === ta.value.length)
-                    ) {
-                      needsCameraFitRef.current = true;
-                      setSoloPieceId(null);
-                      setCurrentStep(999999);
-                    }
-                  }}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    patternTextRef.current = nextVal;
-                    setPatternText(nextVal);
+                    e.target.value = '';
                   }}
                 />
-              </div>
-            </div>
 
-            {hoveredDiagLine && lineDiagnosticsMap.has(hoveredDiagLine.line) && (
-              <div
-                className="editor-diag-popover"
-                style={{ top: `${hoveredDiagLine.topPx}px` }}
-                onMouseEnter={() => {
-                  if (hoverCloseTimerRef.current !== null) {
-                    window.clearTimeout(hoverCloseTimerRef.current);
-                    hoverCloseTimerRef.current = null;
-                  }
-                }}
-                onMouseLeave={scheduleCloseDiagHover}
-              >
-                {lineDiagnosticsMap.get(hoveredDiagLine.line)!.map((d, dIdx) => (
-                  <div key={dIdx} className="editor-diag-popover-item">
-                    <div
-                      className={`editor-diag-popover-header diag-${d.severity}`}
-                    >
-                      <span>
-                        {d.severity === 'error'
-                          ? '! Stitch Count Mismatch'
-                          : d.severity === 'warning'
-                            ? '? Pattern Note'
-                            : 'i Compiler Hint'}{' '}
-                        (Line {d.line})
-                      </span>
-                    </div>
-                    <div>{d.message}</div>
-                    {d.suggestion && (
-                      <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>
-                        {d.suggestion}
-                      </div>
-                    )}
-                    {d.fixAction?.kind === 'update_declared_count' && (
-                      <button
-                        type="button"
-                        className="editor-diag-quickfix-btn"
-                        onClick={() =>
-                          handleApplyDeclaredCountFix(
-                            d.line,
-                            d.fixAction!.kind === 'update_declared_count'
-                              ? d.fixAction!.expectedCount
-                              : 0
-                          )
-                        }
-                      >
-                        Quick Fix: Change declared count to ({d.fixAction.expectedCount})
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                <button
+                  type="button"
+                  className="btn btn-toolbar-compact"
+                  {...({ popoverTarget: filePopoverId } as Record<string, string>)}
+                >
+                  File
+                </button>
 
-          {compiled.diagnostics.length > 0 && (
-            <div className="diagnostics-strip" role="status" aria-live="polite">
-              {compiled.diagnostics.map((d, idx) => (
                 <div
-                  key={`${d.line}-${idx}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.4rem',
-                  }}
+                  ref={filePopoverRef}
+                  id={filePopoverId}
+                  className="action-popover"
+                  {...({ popover: 'auto' } as Record<string, string>)}
                 >
                   <button
                     type="button"
-                    className={`diag-item diag-${d.severity}`}
-                    onClick={() => jumpEditorToLine(d.line)}
-                    title={`Click to jump to Line ${d.line}`}
+                    className="popover-item"
+                    onClick={() => {
+                      closePopover(filePopoverRef);
+                      fileInputRef.current?.click();
+                    }}
                   >
-                    <span>
-                      {d.severity === 'error'
-                        ? 'Mismatch'
-                        : d.severity === 'warning'
-                          ? 'Note'
-                          : 'Hint'}{' '}
-                      (Line {d.line}):
-                    </span>
-                    <span>{d.message}</span>
+                    Load .txt file…
                   </button>
-                  {d.fixAction?.kind === 'update_declared_count' && (
-                    <button
-                      type="button"
-                      className="editor-diag-quickfix-btn"
-                      style={{ flexShrink: 0, marginBlockStart: 0 }}
-                      onClick={() =>
-                        handleApplyDeclaredCountFix(
-                          d.line,
-                          d.fixAction!.kind === 'update_declared_count'
-                            ? d.fixAction!.expectedCount
-                            : 0
-                        )
-                      }
-                    >
-                      Fix to ({d.fixAction.expectedCount})
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="popover-item"
+                    onClick={() => {
+                      closePopover(filePopoverRef);
+                      handleSaveTxtFile();
+                    }}
+                  >
+                    Save as .txt
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
 
-          <div
-            className="row-resizer"
-            role="separator"
-            aria-orientation="horizontal"
-            aria-label="Resize pattern editor and row list"
-            data-dragging={draggingAxis === 'row'}
-            onPointerDown={startRowResize}
-          />
-
-          <div className="row-outline">
-            <h2 className="row-outline-title">
-              {soloPieceObj
-                ? `${soloPieceObj.name} (${scopeTotalStitches} loops)`
-                : `Live Row & Stitch Counts (${totalStitches} total loops)`}
-              {soloPieceId && (
                 <button
                   type="button"
-                  className="btn"
-                  style={{
-                    fontSize: '0.68rem',
-                    paddingBlock: '0.05rem',
-                    paddingInline: '0.4rem',
-                    minBlockSize: '1.35rem',
-                    marginInlineStart: '0.45rem',
-                  }}
+                  className="btn btn-toolbar-compact"
+                  title="Copy pattern text"
                   onClick={() => {
-                    setSoloPieceId(null);
-                    setCurrentStep(999999);
+                    void navigator.clipboard.writeText(patternText);
+                    showToast('Pattern text copied to clipboard!');
                   }}
                 >
-                  Show All Pieces
+                  Copy
                 </button>
-              )}
-            </h2>
-            <ul className="row-pill-list" role="list">
-              {(soloPieceObj ? [soloPieceObj] : compiled.pieces).map((piece) => {
-                const pieceRows = compiled.rows.filter((r) => r.pieceId === piece.id);
-                const firstStitchColor =
-                  compiled.stitches[piece.stitchIds[0]]?.colorHex ?? '#38bdf8';
+              </div>
 
-                return (
-                  <li key={piece.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.22rem' }}>
-                    {compiled.pieces.length > 1 && (
-                      <button
-                        type="button"
-                        className="piece-group-header"
-                        onClick={() => {
-                          setIsPlaying(false);
-                          if (soloPieceId === piece.id) {
+              <div className="pane-toolbar-group">
+                <div className="segmented-group" role="group" aria-label="Editor font size">
+                  <button
+                    type="button"
+                    className="btn btn-seg"
+                    onClick={() => stepEditorFontSize(-1)}
+                    disabled={editorFontSize <= 11}
+                    aria-label="Decrease editor font size"
+                    title="Smaller editor font"
+                  >
+                    A&minus;
+                  </button>
+                  <span className="seg-readout" aria-live="polite">
+                    {editorFontSize}px
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-seg"
+                    onClick={() => stepEditorFontSize(1)}
+                    disabled={editorFontSize >= 18}
+                    aria-label="Increase editor font size"
+                    title="Larger editor font"
+                  >
+                    A+
+                  </button>
+                </div>
+
+                <div
+                  className="segmented-group desktop-only-inline"
+                  role="group"
+                  aria-label="Editor pane width"
+                >
+                  <button
+                    type="button"
+                    className={`btn btn-seg ${workspacePrefs.editorLayout === 'split' ? 'btn-active' : ''}`}
+                    aria-pressed={workspacePrefs.editorLayout === 'split'}
+                    title="Balanced split view"
+                    onClick={() => setEditorLayout('split')}
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-seg ${workspacePrefs.editorLayout === 'wide' ? 'btn-active' : ''}`}
+                    aria-pressed={workspacePrefs.editorLayout === 'wide'}
+                    title="Widen editor (62%)"
+                    onClick={() => setEditorLayout('wide')}
+                  >
+                    Wide
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-seg ${workspacePrefs.editorLayout === 'focus' ? 'btn-active' : ''}`}
+                    aria-pressed={workspacePrefs.editorLayout === 'focus'}
+                    title="Full-width editor (Ctrl+Shift+E)"
+                    onClick={() => setEditorLayout('focus')}
+                  >
+                    Focus
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="editor-body-split">
+              <div className="editor-code-column">
+                <div
+                  className="editor-highlight-stack"
+                  onMouseLeave={scheduleCloseDiagHover}
+                >
+                  <div
+                    ref={editorScrollViewportRef}
+                    className="editor-scroll-viewport"
+                    onScroll={() => setHoveredDiagLine(null)}
+                  >
+                    <div
+                      ref={lineGutterRef}
+                      className="pattern-line-gutter"
+                      aria-hidden="true"
+                    >
+                      {highlightedLines.map((_, idx) => {
+                        const lineNum = idx + 1;
+                        const sev = lineSeverityMap.get(lineNum);
+                        const diags = lineDiagnosticsMap.get(lineNum);
+                        return (
+                          <span
+                            key={lineNum}
+                            className={`gutter-line-num ${sev ? `gutter-line-diag-${sev} gutter-line-has-diag` : ''}`}
+                            title={diags ? diags.map((d) => d.message).join('\n') : undefined}
+                            onMouseEnter={(e) => {
+                              if (!diags) return;
+                              const stackRect = e.currentTarget
+                                .closest('.editor-highlight-stack')
+                                ?.getBoundingClientRect();
+                              const rowRect = e.currentTarget.getBoundingClientRect();
+                              const topPx = stackRect ? rowRect.bottom - stackRect.top + 2 : 28;
+                              openDiagHover(lineNum, topPx);
+                            }}
+                            onClick={() => {
+                              if (diags) {
+                                jumpEditorToLine(lineNum);
+                              }
+                            }}
+                          >
+                            {sev && (
+                              <span
+                                className={`gutter-diag-marker gutter-diag-marker-${sev}`}
+                                aria-hidden="true"
+                              >
+                                {sev === 'error' ? '!' : sev === 'warning' ? '?' : 'i'}
+                              </span>
+                            )}
+                            <span>{lineNum}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="editor-code-grid">
+                      <pre
+                        ref={highlightBackdropRef}
+                        className="pattern-highlight-backdrop"
+                        aria-hidden="true"
+                      >
+                        {highlightedLines.map((node, idx) => {
+                          const sev = lineSeverityMap.get(idx + 1);
+                          return (
+                            <div
+                              key={idx}
+                              className={`backdrop-line ${sev ? `backdrop-line-diag-${sev}` : ''}`}
+                            >
+                              {node}
+                            </div>
+                          );
+                        })}
+                      </pre>
+                      <textarea
+                        ref={textareaRef}
+                        className="pattern-textarea"
+                        aria-label="Crochet pattern instructions"
+                        placeholder={
+                          'Paste or type a crochet pattern here, drop a .txt file, or click "Examples" above...\n\nExample:\nHead [tan]:\n1. 6 sc in a magic ring (6)\n2. 6 inc (12)\n3. (sc, inc) x 6 (18)'
+                        }
+                        spellCheck={false}
+                        autoCapitalize="off"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        value={patternText}
+                        onMouseMove={(e) => {
+                          if (compiled.diagnostics.length === 0) return;
+                          const ta = textareaRef.current;
+                          const stackEl = ta?.closest('.editor-highlight-stack');
+                          if (!ta || !stackEl) return;
+                          const taRect = ta.getBoundingClientRect();
+                          const stackRect = stackEl.getBoundingClientRect();
+                          const relY = e.clientY - taRect.top - editorPadTop;
+                          const lineNum = Math.floor(relY / editorLineHeight) + 1;
+                          if (lineDiagnosticsMap.has(lineNum)) {
+                            const lineBottomInStack =
+                              taRect.top - stackRect.top + editorPadTop + lineNum * editorLineHeight + 2;
+                            openDiagHover(
+                              lineNum,
+                              Math.max(24, Math.min(stackRect.height - 40, lineBottomInStack))
+                            );
+                          } else if (hoveredDiagLine !== null) {
+                            scheduleCloseDiagHover();
+                          }
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                        }}
+                        onDrop={(e) => {
+                          const file = e.dataTransfer?.files?.[0];
+                          if (
+                            file &&
+                            (file.name.toLowerCase().endsWith('.txt') || file.type === 'text/plain')
+                          ) {
+                            e.preventDefault();
+                            void loadTxtFile(file);
+                          }
+                        }}
+                        onPaste={(e) => {
+                          const ta = e.currentTarget;
+                          if (
+                            ta.value.trim().length === 0 ||
+                            (ta.selectionStart === 0 && ta.selectionEnd === ta.value.length)
+                          ) {
+                            needsCameraFitRef.current = true;
                             setSoloPieceId(null);
                             setCurrentStep(999999);
-                          } else {
-                            setSoloPieceId(piece.id);
-                            const lastId = piece.stitchIds[piece.stitchIds.length - 1];
-                            if (lastId !== undefined) setCurrentStep(lastId);
                           }
-                          jumpEditorToLine(piece.sourceLine);
                         }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <span
-                            className="color-dot"
-                            style={{ backgroundColor: firstStitchColor }}
-                            aria-hidden="true"
-                          />
-                          <span>{piece.name}</span>
-                        </span>
-                        <span className="count-chip">{piece.stitchIds.length} sts</span>
-                      </button>
-                    )}
-                    {pieceRows.map((row, idx) => {
-                      const isCurrent =
-                        activeStitch !== null &&
-                        activeStitch.id >= row.firstStitchId &&
-                        activeStitch.id <= row.lastStitchId;
-                      const hasMismatch =
-                        row.declaredCount !== null &&
-                        compiled.diagnostics.some(
-                          (d) => d.severity === 'error' && d.line === row.sourceLine
-                        );
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          patternTextRef.current = nextVal;
+                          setPatternText(nextVal);
+                        }}
+                      />
+                    </div>
+                  </div>
 
-                      return (
-                        <button
-                          key={`${row.pieceId}-${row.rowNumber}-${idx}`}
-                          type="button"
-                          className={`row-pill ${isCurrent ? 'row-pill-current' : ''}`}
-                          onClick={() => {
-                            setIsPlaying(false);
-                            setCurrentStep(row.lastStitchId);
-                            jumpEditorToLine(row.sourceLine);
-                          }}
-                        >
+                  {hoveredDiagLine && lineDiagnosticsMap.has(hoveredDiagLine.line) && (
+                    <div
+                      className="editor-diag-popover"
+                      style={{ top: `${hoveredDiagLine.topPx}px` }}
+                      onMouseEnter={() => {
+                        if (hoverCloseTimerRef.current !== null) {
+                          window.clearTimeout(hoverCloseTimerRef.current);
+                          hoverCloseTimerRef.current = null;
+                        }
+                      }}
+                      onMouseLeave={scheduleCloseDiagHover}
+                    >
+                      {lineDiagnosticsMap.get(hoveredDiagLine.line)!.map((d, dIdx) => (
+                        <div key={dIdx} className="editor-diag-popover-item">
+                          <div className={`editor-diag-popover-header diag-${d.severity}`}>
+                            <span>
+                              {d.severity === 'error'
+                                ? 'Stitch Count Mismatch'
+                                : d.severity === 'warning'
+                                  ? 'Pattern Note'
+                                  : 'Compiler Hint'}{' '}
+                              (Line {d.line})
+                            </span>
+                          </div>
+                          <div>{d.message}</div>
+                          {d.suggestion && (
+                            <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>
+                              {d.suggestion}
+                            </div>
+                          )}
+                          {d.fixAction?.kind === 'update_declared_count' && (
+                            <button
+                              type="button"
+                              className="editor-diag-quickfix-btn"
+                              onClick={() =>
+                                handleApplyDeclaredCountFix(
+                                  d.line,
+                                  d.fixAction!.kind === 'update_declared_count'
+                                    ? d.fixAction!.expectedCount
+                                    : 0
+                                )
+                              }
+                            >
+                              Quick Fix: Change declared count to ({d.fixAction.expectedCount})
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {(compiled.diagnostics.length > 0 || implicitTurnRows.length > 0) && (
+                  <div className="diagnostics-strip" role="status" aria-live="polite">
+                    {implicitTurnRows.length > 0 && (
+                      <div className="diag-row-action">
+                        <span className="diag-item diag-info">
+                          <span>Hint:</span>
                           <span>
-                            {row.label}
-                            {row.implicitTurn && <span className="implicit-badge">auto turn</span>}
+                            {implicitTurnRows.length} flat row
+                            {implicitTurnRows.length === 1 ? '' : 's'} using inferred turn
                           </span>
-                          <span className={`count-chip ${hasMismatch ? 'count-chip-mismatch' : ''}`}>
-                            {hasMismatch
-                              ? `${row.emittedStitchCount} != (${row.declaredCount})`
-                              : `${row.emittedStitchCount} sts`}
+                        </span>
+                        <button
+                          type="button"
+                          className="editor-diag-quickfix-btn"
+                          onClick={handleInsertExplicitTurns}
+                        >
+                          + Fix {implicitTurnRows.length} Turns
+                        </button>
+                      </div>
+                    )}
+                    {compiled.diagnostics.map((d, idx) => (
+                      <div key={`${d.line}-${idx}`} className="diag-row-action">
+                        <button
+                          type="button"
+                          className={`diag-item diag-${d.severity}`}
+                          onClick={() => jumpEditorToLine(d.line)}
+                          title={`Click to jump to Line ${d.line}`}
+                        >
+                          <span
+                            className={`gutter-diag-marker gutter-diag-marker-${d.severity}`}
+                            aria-hidden="true"
+                          >
+                            {d.severity === 'error' ? '!' : d.severity === 'warning' ? '?' : 'i'}
+                          </span>
+                          <span>
+                            {d.severity === 'error'
+                              ? 'Mismatch'
+                              : d.severity === 'warning'
+                                ? 'Note'
+                                : 'Hint'}{' '}
+                            (L{d.line}): {d.message}
                           </span>
                         </button>
-                      );
-                    })}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                        {d.fixAction?.kind === 'update_declared_count' && (
+                          <button
+                            type="button"
+                            className="editor-diag-quickfix-btn"
+                            style={{ flexShrink: 0, marginBlockStart: 0 }}
+                            onClick={() =>
+                              handleApplyDeclaredCountFix(
+                                d.line,
+                                d.fixAction!.kind === 'update_declared_count'
+                                  ? d.fixAction!.expectedCount
+                                  : 0
+                              )
+                            }
+                          >
+                            Fix to ({d.fixAction.expectedCount})
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {effectiveOutlineDock === 'bottom' && !workspacePrefs.outlineCollapsed && (
+                <div
+                  className="row-resizer"
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize pattern editor and row list (double-click to reset)"
+                  data-dragging={draggingAxis === 'row'}
+                  onPointerDown={startRowResize}
+                  onDoubleClick={() =>
+                    setWorkspacePrefs((prev) => ({ ...prev, outlineHeight: 148 }))
+                  }
+                />
+              )}
+
+              <section className="row-outline-section" aria-label="Live row and stitch counts">
+                <div className="row-outline-header">
+                  <button
+                    type="button"
+                    className="row-outline-toggle"
+                    aria-expanded={!workspacePrefs.outlineCollapsed}
+                    onClick={() =>
+                      setWorkspacePrefs((prev) => ({
+                        ...prev,
+                        outlineCollapsed: !prev.outlineCollapsed,
+                      }))
+                    }
+                  >
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      style={{
+                        transform: workspacePrefs.outlineCollapsed
+                          ? 'rotate(-90deg)'
+                          : 'rotate(0deg)',
+                        transition: 'transform 0.14s ease',
+                      }}
+                    >
+                      <path d="M4 6l4 4 4-4" />
+                    </svg>
+                    <span>
+                      {soloPieceObj
+                        ? `${soloPieceObj.name} (${scopeTotalStitches} sts)`
+                        : `Row Counts (${totalStitches} sts)`}
+                    </span>
+                    {errorDiagCount > 0 && (
+                      <span className="count-chip count-chip-mismatch">
+                        {errorDiagCount} mismatch{errorDiagCount === 1 ? '' : 'es'}
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="row-outline-header-actions">
+                    {soloPieceId && (
+                      <button
+                        type="button"
+                        className="btn btn-toolbar-mini"
+                        onClick={() => {
+                          setSoloPieceId(null);
+                          setCurrentStep(999999);
+                        }}
+                      >
+                        Show All
+                      </button>
+                    )}
+                    {!workspacePrefs.outlineCollapsed && canDockOutlineSide && (
+                      <button
+                        type="button"
+                        className="btn btn-toolbar-mini desktop-only-inline"
+                        title={
+                          effectiveOutlineDock === 'side'
+                            ? 'Move row counts below editor'
+                            : 'Move row counts beside editor'
+                        }
+                        onClick={() =>
+                          setWorkspacePrefs((prev) => ({
+                            ...prev,
+                            outlineDock: prev.outlineDock === 'side' ? 'bottom' : 'side',
+                          }))
+                        }
+                      >
+                        {effectiveOutlineDock === 'side' ? 'Dock Bottom' : 'Dock Side'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!workspacePrefs.outlineCollapsed && (
+                  <div className="row-outline-body">
+                    <ul className="row-pill-list" role="list">
+                      {(soloPieceObj ? [soloPieceObj] : compiled.pieces).map((piece) => {
+                        const pieceRows = compiled.rows.filter((r) => r.pieceId === piece.id);
+                        const firstStitchColor =
+                          compiled.stitches[piece.stitchIds[0]]?.colorHex ?? '#38bdf8';
+
+                        return (
+                          <li
+                            key={piece.id}
+                            style={{ display: 'flex', flexDirection: 'column', gap: '0.22rem' }}
+                          >
+                            {compiled.pieces.length > 1 && (
+                              <button
+                                type="button"
+                                className="piece-group-header"
+                                onClick={() => {
+                                  setIsPlaying(false);
+                                  if (soloPieceId === piece.id) {
+                                    setSoloPieceId(null);
+                                    setCurrentStep(999999);
+                                  } else {
+                                    setSoloPieceId(piece.id);
+                                    const lastId = piece.stitchIds[piece.stitchIds.length - 1];
+                                    if (lastId !== undefined) setCurrentStep(lastId);
+                                  }
+                                  jumpEditorToLine(piece.sourceLine);
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.4rem',
+                                  }}
+                                >
+                                  <span
+                                    className="color-dot"
+                                    style={{ backgroundColor: firstStitchColor }}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{piece.name}</span>
+                                </span>
+                                <span className="count-chip">{piece.stitchIds.length} sts</span>
+                              </button>
+                            )}
+                            {pieceRows.map((row, idx) => {
+                              const isCurrent =
+                                activeStitch !== null &&
+                                activeStitch.id >= row.firstStitchId &&
+                                activeStitch.id <= row.lastStitchId;
+                              const hasMismatch =
+                                row.declaredCount !== null &&
+                                compiled.diagnostics.some(
+                                  (d) => d.severity === 'error' && d.line === row.sourceLine
+                                );
+
+                              return (
+                                <button
+                                  key={`${row.pieceId}-${row.rowNumber}-${idx}`}
+                                  type="button"
+                                  className={`row-pill ${isCurrent ? 'row-pill-current' : ''}`}
+                                  onClick={() => {
+                                    setIsPlaying(false);
+                                    setCurrentStep(row.lastStitchId);
+                                    jumpEditorToLine(row.sourceLine);
+                                  }}
+                                >
+                                  <span>
+                                    {row.label}
+                                    {row.implicitTurn && (
+                                      <span className="implicit-badge">auto turn</span>
+                                    )}
+                                  </span>
+                                  <span
+                                    className={`count-chip ${hasMismatch ? 'count-chip-mismatch' : ''}`}
+                                  >
+                                    {hasMismatch
+                                      ? `${row.emittedStitchCount} != (${row.declaredCount})`
+                                      : `${row.emittedStitchCount} sts`}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            </div>
           </div>
         </aside>
 
@@ -1577,9 +1957,16 @@ export function App() {
           className="col-resizer"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize pattern editor and 3D viewport"
+          aria-label="Resize pattern editor and 3D viewport (double-click to reset)"
           data-dragging={draggingAxis === 'col'}
           onPointerDown={startColResize}
+          onDoubleClick={() =>
+            setWorkspacePrefs((prev) => ({
+              ...prev,
+              editorLayout: 'split',
+              editorWidth: 480,
+            }))
+          }
         />
 
         {/* Right Pane: Interactive 3D Viewport */}
@@ -1590,34 +1977,34 @@ export function App() {
           <div className="viewport-top-hud">
             {/* Piece Switcher & Interactive 3D Click-to-Pin */}
             <div className="hud-card">
-              {compiled.pieces.length <= 4 ? (
-                <>
+              {compiled.pieces.length <= 3 ? (
+                <div className="segmented-group" role="group" aria-label="Filter pieces">
                   <button
                     type="button"
-                    className={`btn ${soloPieceId === null ? 'btn-active' : ''}`}
+                    className={`btn btn-seg ${soloPieceId === null ? 'btn-active' : ''}`}
                     onClick={() => {
                       setSoloPieceId(null);
                       setCurrentStep(999999);
                     }}
                   >
-                    All Pieces ({compiled.pieces.length})
+                    All ({compiled.pieces.length})
                   </button>
                   {compiled.pieces.length > 1 &&
                     compiled.pieces.map((p) => (
                       <button
                         key={p.id}
                         type="button"
-                        className={`btn ${soloPieceId === p.id ? 'btn-active' : ''}`}
+                        className={`btn btn-seg ${soloPieceId === p.id ? 'btn-active' : ''}`}
                         onClick={() => {
                           setSoloPieceId(p.id);
                           const lastId = p.stitchIds[p.stitchIds.length - 1];
                           if (lastId !== undefined) setCurrentStep(lastId);
                         }}
                       >
-                        {p.name} ({p.stitchIds.length} sts)
+                        {p.name} ({p.stitchIds.length})
                       </button>
                     ))}
-                </>
+                </div>
               ) : (
                 <>
                   <label htmlFor={soloPieceSelectId} className="visually-hidden">
@@ -1639,16 +2026,16 @@ export function App() {
                       }
                     }}
                   >
-                    <option value="">All Pieces ({compiled.pieces.length} in Kit Grid)</option>
+                    <option value="">All Pieces ({compiled.pieces.length})</option>
                     {compiled.pieces.map((p, idx) => (
                       <option key={p.id} value={p.id}>
-                        Piece {idx + 1}: {p.name} ({p.stitchIds.length} sts)
+                        {idx + 1}. {p.name} ({p.stitchIds.length})
                       </option>
                     ))}
                   </select>
                   <button
                     type="button"
-                    className="btn"
+                    className="btn btn-toolbar-compact"
                     onClick={() => {
                       const curIdx = compiled.pieces.findIndex((p) => p.id === soloPieceId);
                       const prevIdx =
@@ -1659,12 +2046,13 @@ export function App() {
                       if (lastId !== undefined) setCurrentStep(lastId);
                     }}
                     aria-label="Previous piece"
+                    title="Previous piece"
                   >
-                    &lsaquo; Piece
+                    &lsaquo;
                   </button>
                   <button
                     type="button"
-                    className="btn"
+                    className="btn btn-toolbar-compact"
                     onClick={() => {
                       const curIdx = compiled.pieces.findIndex((p) => p.id === soloPieceId);
                       const nextIdx =
@@ -1675,8 +2063,9 @@ export function App() {
                       if (lastId !== undefined) setCurrentStep(lastId);
                     }}
                     aria-label="Next piece"
+                    title="Next piece"
                   >
-                    Piece &rsaquo;
+                    &rsaquo;
                   </button>
                 </>
               )}
@@ -1688,7 +2077,8 @@ export function App() {
                   </label>
                   <select
                     id={pinPieceSelectId}
-                    className="select-compact"
+                    className="select-compact select-pin-piece"
+                    title="Pin a piece onto another piece in 3D"
                     value={pinningPieceId ?? ''}
                     onChange={(e) => {
                       const val = e.target.value || null;
@@ -1703,7 +2093,7 @@ export function App() {
                       }
                     }}
                   >
-                    <option value="">Pin Piece in 3D...</option>
+                    <option value="">Pin Piece…</option>
                     {compiled.pieces.slice(1).map((p) => (
                       <option key={p.id} value={p.id}>
                         Pin &ldquo;{p.name}&rdquo; &rarr; Click 3D Stitch
@@ -1713,10 +2103,10 @@ export function App() {
                   {pinningPieceId && (
                     <button
                       type="button"
-                      className="btn btn-active"
+                      className="btn btn-active btn-toolbar-compact"
                       onClick={() => setPinningPieceId(null)}
                     >
-                      Cancel Pin
+                      Cancel
                     </button>
                   )}
                 </>
@@ -1725,20 +2115,24 @@ export function App() {
 
             {/* Render & Color Controls */}
             <div className="hud-card">
-              <button
-                type="button"
-                className={`btn ${viewMode === 'yarn' ? 'btn-active' : ''}`}
-                onClick={() => setViewMode('yarn')}
-              >
-                Plush Yarn
-              </button>
-              <button
-                type="button"
-                className={`btn ${viewMode === 'diagram' ? 'btn-active' : ''}`}
-                onClick={() => setViewMode('diagram')}
-              >
-                Diagram 3D
-              </button>
+              <div className="segmented-group" role="group" aria-label="3D render mode">
+                <button
+                  type="button"
+                  className={`btn btn-seg ${viewMode === 'yarn' ? 'btn-active' : ''}`}
+                  aria-pressed={viewMode === 'yarn'}
+                  onClick={() => setViewMode('yarn')}
+                >
+                  Yarn
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-seg ${viewMode === 'diagram' ? 'btn-active' : ''}`}
+                  aria-pressed={viewMode === 'diagram'}
+                  onClick={() => setViewMode('diagram')}
+                >
+                  Diagram
+                </button>
+              </div>
 
               <label htmlFor={colorModeSelectId} className="visually-hidden">
                 Color coding mode
@@ -1749,27 +2143,102 @@ export function App() {
                 value={colorMode}
                 onChange={(e) => setColorMode(e.target.value as ColorSchemeMode)}
               >
-                <option value="yarn">Color: Pattern Yarn</option>
-                <option value="rows">Color: Alternating Rows</option>
-                <option value="stitch_type">Color: Stitch Types</option>
-                <option value="tension">Color: Stretch / Tension</option>
+                <option value="yarn">Color: Yarn</option>
+                <option value="rows">Color: Rows</option>
+                <option value="stitch_type">Color: Stitch Type</option>
+                <option value="tension">Color: Tension</option>
               </select>
 
               <button
                 type="button"
-                className={`btn ${leftHanded ? 'btn-active' : ''}`}
-                onClick={() => setLeftHanded((h) => !h)}
+                className="btn btn-toolbar-compact"
+                title="Reset 3D camera framing"
+                aria-label="Reset 3D camera"
+                onClick={() => viewportRef.current?.fitCameraToVisible()}
               >
-                {leftHanded ? 'Left-Handed' : 'Right-Handed'}
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2.5 6.5V3.2h3.3M13.5 9.5v3.3h-3.3" />
+                  <path d="M13 5.2A5.5 5.5 0 0 0 3.2 4.3M3 10.8a5.5 5.5 0 0 0 9.8.9" />
+                </svg>
+                <span className="desktop-only-inline">Reset</span>
               </button>
 
               <button
                 type="button"
-                className="btn"
-                onClick={() => viewportRef.current?.fitCameraToVisible()}
+                className="btn btn-toolbar-compact"
+                {...({ popoverTarget: viewPopoverId } as Record<string, string>)}
               >
-                Reset Camera
+                View
               </button>
+
+              <div
+                ref={viewPopoverRef}
+                id={viewPopoverId}
+                className="action-popover"
+                {...({ popover: 'auto' } as Record<string, string>)}
+              >
+                <button
+                  type="button"
+                  className="popover-item"
+                  onClick={() => setLeftHanded((h) => !h)}
+                >
+                  <span>Handedness</span>
+                  <span className="meta-pill">{leftHanded ? 'Left' : 'Right'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="popover-item"
+                  onClick={() =>
+                    setWorkspacePrefs((prev) => ({
+                      ...prev,
+                      showPieceLabels: !prev.showPieceLabels,
+                    }))
+                  }
+                >
+                  <span>3D Piece Labels</span>
+                  <span className="meta-pill">
+                    {workspacePrefs.showPieceLabels ? 'On' : 'Off'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="popover-item mobile-only-flex"
+                  onClick={() => setShowGhostFuture((g) => !g)}
+                >
+                  <span>Ghost Future</span>
+                  <span className="meta-pill">{showGhostFuture ? 'On' : 'Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="popover-item mobile-only-flex"
+                  onClick={() => setAutoFollowHook((f) => !f)}
+                >
+                  <span>Follow Hook</span>
+                  <span className="meta-pill">{autoFollowHook ? 'On' : 'Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="popover-item mobile-only-flex"
+                  onClick={() =>
+                    setStuffingOverride(!(stuffingOverride ?? (activePiece?.stuffed ?? true)))
+                  }
+                >
+                  <span>Stuffing</span>
+                  <span className="meta-pill">
+                    {(stuffingOverride ?? (activePiece?.stuffed ?? true)) ? 'On' : 'Off'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1851,41 +2320,46 @@ export function App() {
         <div className="transport-buttons">
           <button
             type="button"
-            className="btn"
+            className="btn btn-transport-icon"
             onClick={() => {
               setIsPlaying(false);
               setCurrentStep(scopeMinStep);
             }}
             disabled={clampedStep <= scopeMinStep}
             aria-label="Jump to first stitch"
+            title="First stitch"
           >
-            |&laquo;
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M3 3h1.8v10H3V3Zm9.8.6L6.2 8l6.6 4.4V3.6Z" />
+            </svg>
           </button>
 
           <button
             type="button"
-            className="btn"
+            className="btn btn-transport"
             onClick={() => stepByRow(-1)}
             disabled={clampedStep <= scopeMinStep}
+            title="Previous row"
           >
             &minus;Row
           </button>
 
           <button
             type="button"
-            className="btn"
+            className="btn btn-transport"
             onClick={() => {
               setIsPlaying(false);
               setCurrentStep(Math.max(scopeMinStep, clampedStep - 1));
             }}
             disabled={clampedStep <= scopeMinStep}
+            title="Previous stitch"
           >
-            &larr; Stitch
+            &lsaquo; St
           </button>
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-transport-play"
             onClick={() => {
               if (!isPlaying && clampedStep >= scopeMaxStep) {
                 setCurrentStep(scopeMinStep);
@@ -1893,41 +2367,55 @@ export function App() {
               setIsPlaying((p) => !p);
             }}
           >
-            {isPlaying ? 'Pause' : 'Play'}
+            {isPlaying ? (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M3.5 3h3v10h-3V3Zm6 0h3v10h-3V3Z" />
+              </svg>
+            ) : (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M4.2 2.8 13.2 8l-9 5.2V2.8Z" />
+              </svg>
+            )}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
           </button>
 
           <button
             type="button"
-            className="btn"
+            className="btn btn-transport"
             onClick={() => {
               setIsPlaying(false);
               setCurrentStep(Math.min(scopeMaxStep, clampedStep + 1));
             }}
             disabled={clampedStep >= scopeMaxStep}
+            title="Next stitch"
           >
-            Stitch &rarr;
+            St &rsaquo;
           </button>
 
           <button
             type="button"
-            className="btn"
+            className="btn btn-transport"
             onClick={() => stepByRow(1)}
             disabled={clampedStep >= scopeMaxStep}
+            title="Next row"
           >
             +Row
           </button>
 
           <button
             type="button"
-            className="btn"
+            className="btn btn-transport-icon"
             onClick={() => {
               setIsPlaying(false);
               setCurrentStep(scopeMaxStep);
             }}
             disabled={clampedStep >= scopeMaxStep}
             aria-label="Jump to finished piece"
+            title="Finished piece"
           >
-            &raquo;|
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M11.2 3H13v10h-1.8V3Zm-8 .6L9.8 8l-6.6 4.4V3.6Z" />
+            </svg>
           </button>
         </div>
 
@@ -1957,8 +2445,8 @@ export function App() {
           </span>
         </div>
 
-        <div className="scrubber-toggles">
-          <label className="checkbox-label">
+        <div className="scrubber-toggles desktop-only-flex">
+          <label className="checkbox-label toggle-chip">
             <input
               type="checkbox"
               checked={showGhostFuture}
@@ -1967,7 +2455,7 @@ export function App() {
             <span>Ghost Future</span>
           </label>
 
-          <label className="checkbox-label">
+          <label className="checkbox-label toggle-chip">
             <input
               type="checkbox"
               checked={autoFollowHook}
@@ -1976,7 +2464,7 @@ export function App() {
             <span>Follow Hook</span>
           </label>
 
-          <label className="checkbox-label">
+          <label className="checkbox-label toggle-chip">
             <input
               type="checkbox"
               checked={stuffingOverride ?? (activePiece?.stuffed ?? true)}

@@ -20,6 +20,7 @@ export interface ViewportSettings {
   soloPieceId: string | null;
   autoFollowHook: boolean;
   isDarkTheme: boolean;
+  showPieceLabels?: boolean;
 }
 
 export const STITCH_TYPE_COLORS: Record<StitchKind, string> = {

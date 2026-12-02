@@ -204,7 +204,9 @@ export class CrochetViewport {
       prev.leftHanded !== next.leftHanded ||
       prev.soloPieceId !== next.soloPieceId ||
       prev.showGhostFuture !== next.showGhostFuture ||
-      prev.currentStep !== next.currentStep;
+      prev.currentStep !== next.currentStep ||
+      prev.isDarkTheme !== next.isDarkTheme ||
+      (prev.showPieceLabels ?? true) !== (next.showPieceLabels ?? true);
 
     if (needsFullRebuild && this.currentPattern && this.currentGeometry) {
       this.rebuildScene();
@@ -234,11 +236,16 @@ export class CrochetViewport {
     box.getCenter(center);
     box.getSize(size);
     const maxDim = Math.max(4, size.x, size.y, size.z);
-    const dist = maxDim * 1.75;
+    const dist = maxDim * 1.9;
+    const framedTarget = new THREE.Vector3(center.x, center.y + size.y * 0.04, center.z);
 
-    this.controls.target.copy(center);
+    this.controls.target.copy(framedTarget);
     this.desiredCameraTarget = null;
-    this.camera.position.set(center.x + dist * 0.28, center.y + dist * 0.35, center.z + dist);
+    this.camera.position.set(
+      framedTarget.x + dist * 0.28,
+      framedTarget.y + dist * 0.35,
+      framedTarget.z + dist
+    );
     this.controls.update();
 
     this.gridHelper.position.y = box.min.y - 0.8;
@@ -575,6 +582,9 @@ export class CrochetViewport {
   }
 
   private buildPieceMarkers(pattern: CompiledPattern, geom: SolvedGeometry): void {
+    if (this.settings.showPieceLabels === false) {
+      return;
+    }
     const isDark = this.settings.isDarkTheme;
     for (const piece of pattern.pieces) {
       if (piece.stitchIds.length === 0) continue;
@@ -593,11 +603,11 @@ export class CrochetViewport {
 
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
-      const fontTitle = '700 26px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
-      const fontCount = '600 22px "JetBrains Mono", Consolas, monospace';
+      const fontTitle = '600 20px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+      const fontCount = '600 17px "JetBrains Mono", Consolas, monospace';
 
-      let wTitle = titleText.length * 15;
-      let wCount = countText.length * 13;
+      let wTitle = titleText.length * 12;
+      let wCount = countText.length * 10;
       if (ctx) {
         ctx.font = fontTitle;
         wTitle = ctx.measureText(titleText).width;
@@ -605,31 +615,31 @@ export class CrochetViewport {
         wCount = ctx.measureText(countText).width;
       }
 
-      const padX = 24;
-      const dotSpace = 28;
-      const gap = 16;
-      const pillW = Math.ceil(padX * 2 + dotSpace + wTitle + gap + wCount + 22);
-      const pillH = 60;
+      const padX = 18;
+      const dotSpace = 22;
+      const gap = 12;
+      const pillW = Math.ceil(padX * 2 + dotSpace + wTitle + gap + wCount + 18);
+      const pillH = 44;
       canvas.width = pillW;
       canvas.height = pillH;
 
       if (ctx) {
         // Outer rounded pill background
-        const r = 28;
+        const r = 22;
         ctx.beginPath();
         ctx.roundRect(2, 2, pillW - 4, pillH - 4, r);
-        ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
+        ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.96)';
         ctx.fill();
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.5;
         ctx.strokeStyle = isDark ? '#334155' : '#cbd5e1';
         ctx.stroke();
 
         // Yarn color dot
         ctx.beginPath();
-        ctx.arc(padX + 8, pillH / 2, 9, 0, Math.PI * 2);
+        ctx.arc(padX + 6, pillH / 2, 7, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
         ctx.fill();
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.6)' : 'rgba(15,23,42,0.35)';
         ctx.stroke();
 
@@ -640,17 +650,17 @@ export class CrochetViewport {
         ctx.fillText(titleText, padX + dotSpace, pillH / 2 + 1);
 
         // Stitch count chip
-        const chipX = padX + dotSpace + wTitle + gap - 6;
-        const chipW = wCount + 20;
-        const chipH = 36;
+        const chipX = padX + dotSpace + wTitle + gap - 4;
+        const chipW = wCount + 16;
+        const chipH = 26;
         ctx.beginPath();
-        ctx.roundRect(chipX, (pillH - chipH) / 2, chipW, chipH, 18);
+        ctx.roundRect(chipX, (pillH - chipH) / 2, chipW, chipH, 13);
         ctx.fillStyle = isDark ? 'rgba(52, 211, 153, 0.16)' : 'rgba(5, 150, 105, 0.12)';
         ctx.fill();
 
         ctx.font = fontCount;
-        ctx.fillStyle = isDark ? '#34d399' : '#059669';
-        ctx.fillText(countText, chipX + 10, pillH / 2 + 1);
+        ctx.fillStyle = isDark ? '#34d399' : '#047857';
+        ctx.fillText(countText, chipX + 8, pillH / 2 + 1);
       }
 
       const tex = new THREE.CanvasTexture(canvas);
@@ -661,9 +671,9 @@ export class CrochetViewport {
         depthTest: false,
       });
       const sprite = new THREE.Sprite(spriteMat);
-      const markerY = box.max.y + 1.35;
+      const markerY = box.max.y + 1.05;
       sprite.position.set(center.x, markerY, center.z);
-      const scaleH = 1.05;
+      const scaleH = 0.68;
       sprite.scale.set((pillW / pillH) * scaleH, scaleH, 1);
       sprite.renderOrder = 10;
 
@@ -672,7 +682,7 @@ export class CrochetViewport {
 
       // Subtle vertical stem line connecting the floating marker down to the top of the piece
       const stemTop = new THREE.Vector3(center.x, markerY - scaleH * 0.48, center.z);
-      const stemBottom = new THREE.Vector3(center.x, box.max.y + 0.18, center.z);
+      const stemBottom = new THREE.Vector3(center.x, box.max.y + 0.14, center.z);
       const stemGeo = new THREE.BufferGeometry().setFromPoints([stemBottom, stemTop]);
       const stemMat = new THREE.LineBasicMaterial({
         color: isDark ? 0x64748b : 0x94a3b8,
