@@ -376,6 +376,76 @@ function seedRoundPiece(
     !piece.stuffed &&
     !piece.stitchIds.some((id) => stitches[id].anchors[0]?.site === 'blo');
 
+  // Detect non-oval, non-flat-motif round pieces with mid-round chain spurs (e.g. stingray wings)
+  // or repeated bilateral clustered increases so we preserve their 3D silhouette instead of forcing a uniform circle.
+  let usesShapedContourSeeding = false;
+  if (!isOvalFoundation && !isFlatJoinedMotif) {
+    let hasMidRoundSpur = false;
+    let clusteredIncRounds = 0;
+
+    for (let rIdx = 0; rIdx < pieceRows.length; rIdx++) {
+      const rw = pieceRows[rIdx];
+      const rowIds: number[] = [];
+      const rowIdSet = new Set<number>();
+      for (let id = rw.firstStitchId; id <= rw.lastStitchId; id++) {
+        const st = stitches[id];
+        if (st.pieceId === piece.id && !st.isTurningChain && st.kind !== 'magic_ring') {
+          rowIds.push(id);
+          rowIdSet.add(id);
+        }
+      }
+
+      if (rIdx > 0) {
+        for (const id of rowIds) {
+          const ancId = stitches[id].anchors[0]?.targetStitchId;
+          if (ancId !== undefined && rowIdSet.has(ancId) && stitches[ancId].kind === 'ch') {
+            hasMidRoundSpur = true;
+            break;
+          }
+        }
+      }
+
+      if (rIdx >= 2 && rowIds.length >= 8) {
+        const parentChildCounts = new Map<number, number>();
+        for (const id of rowIds) {
+          if (stitches[id].anchors.length === 1) {
+            const pid = stitches[id].anchors[0].targetStitchId;
+            parentChildCounts.set(pid, (parentChildCounts.get(pid) ?? 0) + 1);
+          }
+        }
+        let hasPlainParent = false;
+        let maxIncParentRun = 0;
+        let curIncParentRun = 0;
+        let lastSeenParent = -1;
+        for (const id of rowIds) {
+          if (stitches[id].anchors.length !== 1) {
+            curIncParentRun = 0;
+            lastSeenParent = -1;
+            continue;
+          }
+          const pid = stitches[id].anchors[0].targetStitchId;
+          if (pid === lastSeenParent) continue;
+          lastSeenParent = pid;
+          if ((parentChildCounts.get(pid) ?? 1) >= 2) {
+            curIncParentRun++;
+            maxIncParentRun = Math.max(maxIncParentRun, curIncParentRun);
+          } else {
+            hasPlainParent = true;
+            curIncParentRun = 0;
+          }
+        }
+        if (hasPlainParent && maxIncParentRun >= 2) {
+          clusteredIncRounds++;
+        }
+      }
+    }
+
+    usesShapedContourSeeding = hasMidRoundSpur || clusteredIncRounds >= 2;
+  }
+
+  let prevRingIds: number[] = [];
+  let hasSeenSpur = false;
+
   for (let rIdx = 0; rIdx < pieceRows.length; rIdx++) {
     const row = pieceRows[rIdx];
     const ringIds: number[] = [];
@@ -470,6 +540,7 @@ function seedRoundPiece(
       }
     }
 
+    const prevCurrentY = currentY;
     currentY += deltaY;
 
     // Check if Granny Square (4 distinct ch-2 corner chain spaces!)
@@ -659,6 +730,10 @@ function seedRoundPiece(
         }
       }
 
+      if (isOvalFoundation) {
+        // already handled above; keeps flow clear
+      }
+      prevRingIds = ringIds;
       prevRadius = targetRadius;
       continue;
     }
@@ -689,6 +764,571 @@ function seedRoundPiece(
         pos[tid * 3 + 1] = pos[baseId * 3 + 1] + 0.35;
         pos[tid * 3 + 2] = pos[baseId * 3 + 2];
       }
+      prevRingIds = ringIds;
+      continue;
+    }
+
+    // Shaped-contour & mid-round chain-spur seeding (e.g. winged stingray body/wings/tail)
+    const ringSet = new Set(ringIds);
+    const spurChainSet = new Set<number>();
+    const spurReturnSet = new Set<number>();
+    for (const id of ringIds) {
+      const ancId = stitches[id].anchors[0]?.targetStitchId;
+      if (ancId !== undefined && ringSet.has(ancId) && stitches[ancId].kind === 'ch') {
+        spurChainSet.add(ancId);
+        spurReturnSet.add(id);
+      }
+    }
+
+    if (spurChainSet.size > 0 && prevRingIds.length > 0) {
+      let prevCx = 0;
+      let prevCz = 0;
+      let prevY = 0;
+      for (const pid of prevRingIds) {
+        prevCx += pos[pid * 3];
+        prevY += pos[pid * 3 + 1];
+        prevCz += pos[pid * 3 + 2];
+      }
+      prevCx /= prevRingIds.length;
+      prevY /= prevRingIds.length;
+      prevCz /= prevRingIds.length;
+
+      const bodyY = prevY + avgHeight * 0.94;
+      currentY = bodyY;
+
+      const bodyIds = ringIds.filter((id) => !spurChainSet.has(id) && !spurReturnSet.has(id));
+      const bodyChildrenByParent = new Map<number, number[]>();
+      for (const id of bodyIds) {
+        if (stitches[id].anchors.length === 1) {
+          const pid = stitches[id].anchors[0].targetStitchId;
+          const list = bodyChildrenByParent.get(pid) ?? [];
+          list.push(id);
+          bodyChildrenByParent.set(pid, list);
+        }
+      }
+
+      const prevIndexById = new Map<number, number>();
+      for (let idx = 0; idx < prevRingIds.length; idx++) {
+        prevIndexById.set(prevRingIds[idx], idx);
+      }
+
+      let sxx = 0;
+      let sxz = 0;
+      let szz = 0;
+      for (const pid of prevRingIds) {
+        const dx = pos[pid * 3] - prevCx;
+        const dz = pos[pid * 3 + 2] - prevCz;
+        sxx += dx * dx;
+        sxz += dx * dz;
+        szz += dz * dz;
+      }
+      const trace = sxx + szz;
+      const diff = sxx - szz;
+      const disc = Math.hypot(diff, 2 * sxz);
+      const majorEval = 0.5 * (trace + disc);
+      const minorEval = 0.5 * (trace - disc);
+      let majX = 1;
+      let majZ = 0;
+      if (disc > 1e-6) {
+        if (sxx >= szz) {
+          majX = majorEval - szz;
+          majZ = sxz;
+        } else {
+          majX = sxz;
+          majZ = majorEval - sxx;
+        }
+        const mLen = Math.hypot(majX, majZ) || 1;
+        majX /= mLen;
+        majZ /= mLen;
+      }
+      const hasClearElongation = majorEval / Math.max(1e-4, minorEval) > 1.25;
+
+      for (const id of bodyIds) {
+        const st = stitches[id];
+        let ax = prevCx;
+        let az = prevCz;
+        if (st.anchors.length > 0) {
+          ax = 0;
+          az = 0;
+          for (const a of st.anchors) {
+            ax += pos[a.targetStitchId * 3];
+            az += pos[a.targetStitchId * 3 + 2];
+          }
+          ax /= st.anchors.length;
+          az /= st.anchors.length;
+        }
+        let fanOffset = 0;
+        let tx = 0;
+        let tz = 0;
+        const pid = st.anchors[0]?.targetStitchId;
+        if (pid !== undefined && st.anchors.length === 1) {
+          const pIdx = prevIndexById.get(pid);
+          if (pIdx !== undefined && prevRingIds.length >= 3) {
+            const pPrev = prevRingIds[(pIdx - 1 + prevRingIds.length) % prevRingIds.length];
+            const pNext = prevRingIds[(pIdx + 1) % prevRingIds.length];
+            const dx = pos[pNext * 3] - pos[pPrev * 3];
+            const dz = pos[pNext * 3 + 2] - pos[pPrev * 3 + 2];
+            const dLen = Math.hypot(dx, dz) || 1;
+            tx = dx / dLen;
+            tz = dz / dLen;
+          }
+          if (piece.workMode === 'spiral_rounds') {
+            ax -= tx * 0.24;
+            az -= tz * 0.24;
+          }
+          const siblings = bodyChildrenByParent.get(pid) ?? [id];
+          if (siblings.length > 1) {
+            fanOffset = (siblings.indexOf(id) - (siblings.length - 1) / 2) * 0.45;
+          }
+        }
+        pos[id * 3] = ax + tx * fanOffset;
+        pos[id * 3 + 1] = bodyY;
+        pos[id * 3 + 2] = az + tz * fanOffset;
+      }
+
+      // Extract contiguous chain runs and seed each spur outward + return pass beside it
+      const spurRuns: Array<{ chains: number[]; ux: number; uz: number; tx: number; tz: number }> =
+        [];
+      let runIdx = 0;
+      while (runIdx < ringIds.length) {
+        if (!spurChainSet.has(ringIds[runIdx])) {
+          runIdx++;
+          continue;
+        }
+        const chainRun: number[] = [];
+        while (runIdx < ringIds.length && spurChainSet.has(ringIds[runIdx])) {
+          chainRun.push(ringIds[runIdx]);
+          runIdx++;
+        }
+
+        // Walk prevStitchId backward to find the body stitch where this spur sprouted
+        let rootId = bodyIds[0] ?? ringIds[0];
+        let cursor = stitches[chainRun[0]].prevStitchId;
+        let guard = 0;
+        while (cursor !== null && guard < 20) {
+          if (ringSet.has(cursor) && !spurChainSet.has(cursor) && !spurReturnSet.has(cursor)) {
+            rootId = cursor;
+            break;
+          }
+          cursor = stitches[cursor]?.prevStitchId ?? null;
+          guard++;
+        }
+
+        const bodyIdx = bodyIds.indexOf(rootId);
+        const nextBodyId =
+          bodyIdx >= 0 && bodyIds.length > 1
+            ? bodyIds[(bodyIdx + 1) % bodyIds.length]
+            : rootId;
+        const baseX = 0.7 * pos[rootId * 3] + 0.3 * pos[nextBodyId * 3];
+        const baseZ = 0.7 * pos[rootId * 3 + 2] + 0.3 * pos[nextBodyId * 3 + 2];
+
+        let ux = baseX - prevCx;
+        let uz = baseZ - prevCz;
+        const rawULen = Math.hypot(ux, uz) || 1;
+        ux /= rawULen;
+        uz /= rawULen;
+
+        if (hasClearElongation) {
+          const spurLen = chainRun.length * 0.92;
+          const sign = ux * majX + uz * majZ >= 0 ? 1 : -1;
+          const baseProj = Math.abs((baseX - prevCx) * majX + (baseZ - prevCz) * majZ);
+          const tipTargetX = prevCx + sign * majX * (baseProj + spurLen);
+          const tipTargetZ = prevCz + sign * majZ * (baseProj + spurLen);
+          ux = tipTargetX - baseX;
+          uz = tipTargetZ - baseZ;
+          const uLen = Math.hypot(ux, uz) || 1;
+          ux /= uLen;
+          uz /= uLen;
+        }
+
+        // Tangent orthogonal to u, aligned with body progression from rootId -> nextBodyId
+        let tx = -uz;
+        let tz = ux;
+        const bdx = pos[nextBodyId * 3] - pos[rootId * 3];
+        const bdz = pos[nextBodyId * 3 + 2] - pos[rootId * 3 + 2];
+        if (tx * bdx + tz * bdz < 0) {
+          tx = -tx;
+          tz = -tz;
+        }
+
+        for (let k = 0; k < chainRun.length; k++) {
+          const cid = chainRun[k];
+          const reach = (k + 1) * 0.92;
+          pos[cid * 3] = baseX + ux * reach - tx * 0.44;
+          pos[cid * 3 + 1] = bodyY - 0.12;
+          pos[cid * 3 + 2] = baseZ + uz * reach - tz * 0.44;
+        }
+
+        for (const rid of ringIds) {
+          if (!spurReturnSet.has(rid)) continue;
+          const targetCid = stitches[rid].anchors[0]?.targetStitchId;
+          const kIdx = targetCid !== undefined ? chainRun.indexOf(targetCid) : -1;
+          if (kIdx >= 0) {
+            const reach = (kIdx + 1) * 0.92;
+            pos[rid * 3] = baseX + ux * reach + tx * 0.44;
+            pos[rid * 3 + 1] = bodyY + 0.12;
+            pos[rid * 3 + 2] = baseZ + uz * reach + tz * 0.44;
+          }
+        }
+
+        spurRuns.push({ chains: chainRun, ux, uz, tx, tz });
+      }
+
+      // Place spur turning chains at wingtips and anchor slip stitches at wing bases
+      for (const tid of turningIds) {
+        const tst = stitches[tid];
+        if (tst.label === 'spur turning ch') {
+          const prevId = tst.prevStitchId ?? ringIds[0];
+          const matchedRun = spurRuns.find((sr) => sr.chains.includes(prevId));
+          if (matchedRun) {
+            pos[tid * 3] = pos[prevId * 3] + matchedRun.ux * 0.48 + matchedRun.tx * 0.44;
+            pos[tid * 3 + 1] = pos[prevId * 3 + 1] + 0.12;
+            pos[tid * 3 + 2] = pos[prevId * 3 + 2] + matchedRun.uz * 0.48 + matchedRun.tz * 0.44;
+            continue;
+          }
+        }
+        const baseId = tst.anchors[0]?.targetStitchId ?? tst.prevStitchId ?? ringIds[0];
+        const prevId = tst.prevStitchId ?? baseId;
+        pos[tid * 3] = (pos[prevId * 3] + pos[baseId * 3]) * 0.5;
+        pos[tid * 3 + 1] = (pos[prevId * 3 + 1] + pos[baseId * 3 + 1]) * 0.5;
+        pos[tid * 3 + 2] = (pos[prevId * 3 + 2] + pos[baseId * 3 + 2]) * 0.5;
+      }
+
+      let radSum = 0;
+      for (const id of ringIds) {
+        radSum += Math.hypot(pos[id * 3] - prevCx, pos[id * 3 + 2] - prevCz);
+      }
+      prevRadius = radSum / Math.max(1, ringIds.length);
+      prevRingIds = ringIds;
+      hasSeenSpur = true;
+      continue;
+    }
+
+    if (
+      usesShapedContourSeeding &&
+      rIdx >= 2 &&
+      prevRingIds.length >= 6 &&
+      row.workMode !== 'flat_rows'
+    ) {
+      const pCount = prevRingIds.length;
+      let cx = 0;
+      let cz = 0;
+      for (const pid of prevRingIds) {
+        cx += pos[pid * 3];
+        cz += pos[pid * 3 + 2];
+      }
+      cx /= pCount;
+      cz /= pCount;
+
+      let area2 = 0;
+      for (let i = 0; i < pCount; i++) {
+        const aId = prevRingIds[i];
+        const bId = prevRingIds[(i + 1) % pCount];
+        area2 +=
+          (pos[aId * 3] - cx) * (pos[bId * 3 + 2] - cz) -
+          (pos[aId * 3 + 2] - cz) * (pos[bId * 3] - cx);
+      }
+      const winding = area2 >= 0 ? 1 : -1;
+
+      const parentOutX = new Map<number, number>();
+      const parentOutZ = new Map<number, number>();
+      const parentTanX = new Map<number, number>();
+      const parentTanZ = new Map<number, number>();
+      for (let i = 0; i < pCount; i++) {
+        const pid = prevRingIds[i];
+        const pPrev = prevRingIds[(i - 1 + pCount) % pCount];
+        const pNext = prevRingIds[(i + 1) % pCount];
+        let tdx = pos[pNext * 3] - pos[pPrev * 3];
+        let tdz = pos[pNext * 3 + 2] - pos[pPrev * 3 + 2];
+        const tLen = Math.hypot(tdx, tdz) || 1;
+        tdx /= tLen;
+        tdz /= tLen;
+        parentTanX.set(pid, tdx);
+        parentTanZ.set(pid, tdz);
+        parentOutX.set(pid, winding * tdz);
+        parentOutZ.set(pid, -winding * tdx);
+      }
+
+      const childrenByParent = new Map<number, number[]>();
+      for (const id of ringIds) {
+        if (stitches[id].anchors.length === 1) {
+          const pid = stitches[id].anchors[0].targetStitchId;
+          const list = childrenByParent.get(pid) ?? [];
+          list.push(id);
+          childrenByParent.set(pid, list);
+        }
+      }
+
+      const ancX = new Float32Array(n);
+      const ancZ = new Float32Array(n);
+      const outNx = new Float32Array(n);
+      const outNz = new Float32Array(n);
+      const outTanX = new Float32Array(n);
+      const outTanZ = new Float32Array(n);
+      const fanOff = new Float32Array(n);
+      const outPush = new Float32Array(n);
+      const curX = new Float32Array(n);
+      const curZ = new Float32Array(n);
+      const isIncOrDec = new Uint8Array(n);
+
+      let prevPerim = 0;
+      for (let i = 0; i < pCount; i++) {
+        const aId = prevRingIds[i];
+        const bId = prevRingIds[(i + 1) % pCount];
+        prevPerim += Math.hypot(
+          pos[bId * 3] - pos[aId * 3],
+          pos[bId * 3 + 2] - pos[aId * 3 + 2]
+        );
+      }
+      const targetPerim = circumference * 0.96;
+      const isExpandingRound = n > pCount;
+      const isWideExpansion = isExpandingRound && n - pCount >= pCount * 0.15;
+      const basePlainPush = isWideExpansion
+        ? Math.min(0.45, Math.max(0, (targetPerim - prevPerim) / (2 * Math.PI)) * 0.55)
+        : 0;
+
+      for (let k = 0; k < n; k++) {
+        const id = ringIds[k];
+        const st = stitches[id];
+        let ax = cx;
+        let az = cz;
+        let onx = 0;
+        let onz = 0;
+        let otx = 0;
+        let otz = 0;
+
+        if (st.anchors.length > 0) {
+          ax = 0;
+          az = 0;
+          for (const a of st.anchors) {
+            ax += pos[a.targetStitchId * 3];
+            az += pos[a.targetStitchId * 3 + 2];
+            onx += parentOutX.get(a.targetStitchId) ?? 0;
+            onz += parentOutZ.get(a.targetStitchId) ?? 0;
+            otx += parentTanX.get(a.targetStitchId) ?? 0;
+            otz += parentTanZ.get(a.targetStitchId) ?? 0;
+          }
+          ax /= st.anchors.length;
+          az /= st.anchors.length;
+          const oLen = Math.hypot(onx, onz);
+          if (oLen > 0.1) {
+            onx /= oLen;
+            onz /= oLen;
+          } else {
+            const rx = ax - cx;
+            const rz = az - cz;
+            const rLen = Math.hypot(rx, rz) || 1;
+            onx = rx / rLen;
+            onz = rz / rLen;
+          }
+          const tLen = Math.hypot(otx, otz) || 1;
+          otx /= tLen;
+          otz /= tLen;
+          if (piece.workMode === 'spiral_rounds' && !hasSeenSpur && !hasDecreasesInRow) {
+            ax -= otx * 0.24;
+            az -= otz * 0.24;
+          }
+        }
+
+        ancX[k] = ax;
+        ancZ[k] = az;
+        outNx[k] = onx;
+        outNz[k] = onz;
+        outTanX[k] = otx;
+        outTanZ[k] = otz;
+
+        const pid = st.anchors[0]?.targetStitchId;
+        const siblings =
+          st.anchors.length === 1 && pid !== undefined ? (childrenByParent.get(pid) ?? [id]) : [id];
+
+        if (siblings.length > 1) {
+          isIncOrDec[k] = 1;
+          const sibIdx = siblings.indexOf(id);
+          fanOff[k] = (sibIdx - (siblings.length - 1) / 2) * 0.45;
+          outPush[k] = 0.72;
+        } else if (st.anchors.length > 1) {
+          isIncOrDec[k] = 1;
+          outPush[k] = -0.45;
+        } else {
+          outPush[k] = basePlainPush;
+        }
+      }
+
+      // Diffuse outward/inward push smoothly around the closed ring to form a convex oval dome
+      const pushBuf = new Float32Array(n);
+      for (let pass = 0; pass < 4; pass++) {
+        for (let k = 0; k < n; k++) {
+          const prev = (k - 1 + n) % n;
+          const next = (k + 1) % n;
+          pushBuf[k] = 0.25 * outPush[prev] + 0.5 * outPush[k] + 0.25 * outPush[next];
+        }
+        outPush.set(pushBuf);
+      }
+
+      for (let k = 0; k < n; k++) {
+        curX[k] = ancX[k] + outTanX[k] * fanOff[k] + outNx[k] * outPush[k];
+        curZ[k] = ancZ[k] + outTanZ[k] * fanOff[k] + outNz[k] * outPush[k];
+      }
+
+      // 2D closed-contour relaxation with Taubin (lambda/mu) anti-zigzag smoothing
+      const tmpX = new Float32Array(n);
+      const tmpZ = new Float32Array(n);
+      const maxReach = isExpandingRound ? 0.98 : 0.92;
+
+      for (let iter = 0; iter < 24; iter++) {
+        for (let k = 0; k < n; k++) {
+          const next = (k + 1) % n;
+          const dx = curX[next] - curX[k];
+          const dz = curZ[next] - curZ[k];
+          const d = Math.hypot(dx, dz);
+          if (d > 1e-4) {
+            const restW = STITCH_DIMENSIONS[stitches[ringIds[k]].kind].width * 0.96;
+            const corr = ((d - restW) * 0.45 * 0.5) / d;
+            curX[k] += dx * corr;
+            curZ[k] += dz * corr;
+            curX[next] -= dx * corr;
+            curZ[next] -= dz * corr;
+          }
+        }
+
+        // Non-adjacent 2D repulsion so thin wing leading/trailing walls stay separated
+        const minSep = 0.72;
+        const minSepSq = minSep * minSep;
+        for (let k1 = 0; k1 < n; k1++) {
+          for (let k2 = k1 + 2; k2 < n; k2++) {
+            if (k1 === 0 && k2 === n - 1) continue;
+            const vx = curX[k2] - curX[k1];
+            const vz = curZ[k2] - curZ[k1];
+            const dSq = vx * vx + vz * vz;
+            if (dSq > 1e-6 && dSq < minSepSq) {
+              const d = Math.sqrt(dSq);
+              const push = ((minSep - d) * 0.3) / d;
+              curX[k1] -= vx * push;
+              curZ[k1] -= vz * push;
+              curX[k2] += vx * push;
+              curZ[k2] += vz * push;
+            }
+          }
+        }
+
+        // Taubin shrink/un-shrink pass suppresses high-frequency accordion pleats without shrinking volume
+        for (let k = 0; k < n; k++) {
+          const prev = (k - 1 + n) % n;
+          const next = (k + 1) % n;
+          tmpX[k] = curX[k] + 0.28 * (0.5 * (curX[prev] + curX[next]) - curX[k]);
+          tmpZ[k] = curZ[k] + 0.28 * (0.5 * (curZ[prev] + curZ[next]) - curZ[k]);
+        }
+        for (let k = 0; k < n; k++) {
+          const prev = (k - 1 + n) % n;
+          const next = (k + 1) % n;
+          curX[k] = tmpX[k] - 0.26 * (0.5 * (tmpX[prev] + tmpX[next]) - tmpX[k]);
+          curZ[k] = tmpZ[k] - 0.26 * (0.5 * (tmpZ[prev] + tmpZ[next]) - tmpZ[k]);
+        }
+
+        for (let k = 0; k < n; k++) {
+          const tether = isExpandingRound
+            ? isWideExpansion
+              ? 0.02
+              : 0.04
+            : isIncOrDec[k]
+              ? 0.06
+              : 0.08;
+          curX[k] += (ancX[k] - curX[k]) * tether;
+          curZ[k] += (ancZ[k] - curZ[k]) * tether;
+
+          const offX = curX[k] - ancX[k];
+          const offZ = curZ[k] - ancZ[k];
+          const offDist = Math.hypot(offX, offZ);
+          if (offDist > maxReach) {
+            const scale = maxReach / offDist;
+            curX[k] = ancX[k] + offX * scale;
+            curZ[k] = ancZ[k] + offZ * scale;
+          }
+        }
+
+        if (isWideExpansion) {
+          let curPerim = 0;
+          for (let k = 0; k < n; k++) {
+            const next = (k + 1) % n;
+            curPerim += Math.hypot(curX[next] - curX[k], curZ[next] - curZ[k]);
+          }
+          if (curPerim < targetPerim * 0.97) {
+            for (let k = 0; k < n; k++) {
+              const rx = curX[k] - cx;
+              const rz = curZ[k] - cz;
+              const rLen = Math.hypot(rx, rz) || 1;
+              curX[k] += (rx / rLen) * 0.025;
+              curZ[k] += (rz / rLen) * 0.025;
+
+              const offX = curX[k] - ancX[k];
+              const offZ = curZ[k] - ancZ[k];
+              const offDist = Math.hypot(offX, offZ);
+              if (offDist > maxReach) {
+                const scale = maxReach / offDist;
+                curX[k] = ancX[k] + offX * scale;
+                curZ[k] = ancZ[k] + offZ * scale;
+              }
+            }
+          }
+        }
+      }
+
+      // Check if this is a compact or uniformly decreasing body/tail round that should round smoothly
+      let maxPlainRunBetweenDecs = 0;
+      let curPlainRun = 0;
+      let firstPlainPrefix = 0;
+      let sawDec = false;
+      for (let k = 0; k < n; k++) {
+        if (stitches[ringIds[k]].anchors.length > 1) {
+          sawDec = true;
+          curPlainRun = 0;
+        } else {
+          curPlainRun++;
+          if (!sawDec) firstPlainPrefix = curPlainRun;
+          maxPlainRunBetweenDecs = Math.max(maxPlainRunBetweenDecs, curPlainRun);
+        }
+      }
+      if (sawDec) {
+        maxPlainRunBetweenDecs = Math.max(maxPlainRunBetweenDecs, curPlainRun + firstPlainPrefix);
+      }
+
+      if (n <= 12 || (hasDecreasesInRow && maxPlainRunBetweenDecs <= 3)) {
+        const circleR = Math.max(0.55, circumference / (2 * Math.PI));
+        const blend = 0.28;
+        for (let k = 0; k < n; k++) {
+          const theta = Math.atan2(curZ[k] - cz, curX[k] - cx);
+          const circX = cx + Math.cos(theta) * circleR;
+          const circZ = cz + Math.sin(theta) * circleR;
+          curX[k] = curX[k] * (1 - blend) + circX * blend;
+          curZ[k] = curZ[k] * (1 - blend) + circZ * blend;
+        }
+      }
+
+      let horizSum = 0;
+      for (let k = 0; k < n; k++) {
+        horizSum += Math.hypot(curX[k] - ancX[k], curZ[k] - ancZ[k]);
+      }
+      const meanHoriz = horizSum / n;
+      const roundDeltaY = Math.sqrt(
+        Math.max(0.18 * avgHeight * avgHeight, avgHeight * avgHeight - meanHoriz * meanHoriz)
+      );
+      currentY = prevCurrentY + roundDeltaY;
+
+      let radSum = 0;
+      for (let k = 0; k < n; k++) {
+        const id = ringIds[k];
+        const frac = k / n;
+        const spiralLift =
+          piece.workMode === 'spiral_rounds' ? (frac - 0.5) * roundDeltaY * 0.45 : 0;
+        pos[id * 3] = curX[k];
+        pos[id * 3 + 1] = currentY + spiralLift;
+        pos[id * 3 + 2] = curZ[k];
+        radSum += Math.hypot(curX[k] - cx, curZ[k] - cz);
+      }
+
+      placeRoundTurningStitches(turningIds, ringIds, stitches, pos);
+      prevRadius = radSum / Math.max(1, n);
+      prevRingIds = ringIds;
       continue;
     }
 
@@ -765,40 +1405,50 @@ function seedRoundPiece(
       pos[id * 3 + 2] = z;
     }
 
-    // Place picots, turning chains, and join slip stitches relative to their true adjacent/base stitch (never teleporting to ringIds[0]!)
-    for (let t = 0; t < turningIds.length; t++) {
-      const tid = turningIds[t];
-      const tst = stitches[tid];
-      const baseId = tst.anchors[0]?.targetStitchId ?? tst.prevStitchId ?? ringIds[0];
-      const bx = pos[baseId * 3];
-      const by = pos[baseId * 3 + 1];
-      const bz = pos[baseId * 3 + 2];
-      const bRad = Math.hypot(bx, bz) || 1;
-      const ux = bx / bRad;
-      const uz = bz / bRad;
+    placeRoundTurningStitches(turningIds, ringIds, stitches, pos);
 
-      if (tst.label.startsWith('picot ch')) {
-        // Fan picot chains outward into a small teardrop peak at the tip of the petal
-        const pStep = Number(tst.label.replace(/\D+/g, '')) || 1;
-        const outBoost = pStep === 2 ? 0.68 : 0.36;
-        const sideShift = pStep === 1 ? -0.22 : pStep === 3 ? 0.22 : 0;
-        pos[tid * 3] = bx + ux * outBoost - uz * sideShift;
-        pos[tid * 3 + 1] = by;
-        pos[tid * 3 + 2] = bz + uz * outBoost + ux * sideShift;
-      } else if (tst.label === 'sl st (close picot)') {
-        pos[tid * 3] = bx + ux * 0.12;
-        pos[tid * 3 + 1] = by;
-        pos[tid * 3 + 2] = bz + uz * 0.12;
-      } else {
-        // Standard turning chain or round join slip stitch
-        const prevId = tst.prevStitchId ?? baseId;
-        pos[tid * 3] = (pos[prevId * 3] + bx) * 0.5;
-        pos[tid * 3 + 1] = (pos[prevId * 3 + 1] + by) * 0.5;
-        pos[tid * 3 + 2] = (pos[prevId * 3 + 2] + bz) * 0.5;
-      }
-    }
-
+    prevRingIds = ringIds;
     prevRadius = targetRadius;
+  }
+}
+
+function placeRoundTurningStitches(
+  turningIds: number[],
+  ringIds: number[],
+  stitches: StitchNode[],
+  pos: Float32Array
+): void {
+  // Place picots, turning chains, and join slip stitches relative to their true adjacent/base stitch (never teleporting to ringIds[0]!)
+  for (let t = 0; t < turningIds.length; t++) {
+    const tid = turningIds[t];
+    const tst = stitches[tid];
+    const baseId = tst.anchors[0]?.targetStitchId ?? tst.prevStitchId ?? ringIds[0];
+    const bx = pos[baseId * 3];
+    const by = pos[baseId * 3 + 1];
+    const bz = pos[baseId * 3 + 2];
+    const bRad = Math.hypot(bx, bz) || 1;
+    const ux = bx / bRad;
+    const uz = bz / bRad;
+
+    if (tst.label.startsWith('picot ch')) {
+      // Fan picot chains outward into a small teardrop peak at the tip of the petal
+      const pStep = Number(tst.label.replace(/\D+/g, '')) || 1;
+      const outBoost = pStep === 2 ? 0.68 : 0.36;
+      const sideShift = pStep === 1 ? -0.22 : pStep === 3 ? 0.22 : 0;
+      pos[tid * 3] = bx + ux * outBoost - uz * sideShift;
+      pos[tid * 3 + 1] = by;
+      pos[tid * 3 + 2] = bz + uz * outBoost + ux * sideShift;
+    } else if (tst.label === 'sl st (close picot)') {
+      pos[tid * 3] = bx + ux * 0.12;
+      pos[tid * 3 + 1] = by;
+      pos[tid * 3 + 2] = bz + uz * 0.12;
+    } else {
+      // Standard turning chain or round join slip stitch
+      const prevId = tst.prevStitchId ?? baseId;
+      pos[tid * 3] = (pos[prevId * 3] + bx) * 0.5;
+      pos[tid * 3 + 1] = (pos[prevId * 3 + 1] + by) * 0.5;
+      pos[tid * 3 + 2] = (pos[prevId * 3 + 2] + bz) * 0.5;
+    }
   }
 }
 
@@ -832,7 +1482,12 @@ function buildDistanceConstraints(pattern: CompiledPattern): DistanceConstraint[
 
     // 1. Working-yarn sequential edge
     if (st.prevStitchId !== null && stitches[st.prevStitchId]?.pieceId === st.pieceId) {
-      const restW = st.isTurningChain ? dim.height * 0.85 : dim.width * 0.95;
+      let restW = st.isTurningChain ? dim.height * 0.85 : dim.width * 0.95;
+      if (st.label === 'spur turning ch') {
+        restW = 0.58;
+      } else if (st.label === 'sl st (anchor spur)') {
+        restW = 0.62;
+      }
       constraints.push({
         a: st.prevStitchId,
         b: st.id,
@@ -847,7 +1502,12 @@ function buildDistanceConstraints(pattern: CompiledPattern): DistanceConstraint[
     for (let k = 0; k < st.anchors.length; k++) {
       const anc = st.anchors[k];
       if (anc.targetStitchId >= 0 && anc.targetStitchId < stitches.length) {
-        const restH = anc.site === 'ring_center' ? 0.85 : Math.max(0.25, dim.height * 0.96);
+        const restH =
+          st.label === 'sl st (anchor spur)'
+            ? 0.78
+            : anc.site === 'ring_center'
+              ? 0.85
+              : Math.max(0.25, dim.height * 0.96);
         const parentSt = stitches[anc.targetStitchId];
         const enforceUpwardY =
           k === 0 &&
@@ -860,7 +1520,12 @@ function buildDistanceConstraints(pattern: CompiledPattern): DistanceConstraint[
           a: anc.targetStitchId,
           b: st.id,
           restLength: restH,
-          compliance: anc.site === 'chain_space' ? 0.05 : 0.012,
+          compliance:
+            st.label === 'sl st (anchor spur)'
+              ? 0.08
+              : anc.site === 'chain_space'
+                ? 0.05
+                : 0.012,
           isPrimaryPost: k === 0,
           enforceUpwardY,
         });

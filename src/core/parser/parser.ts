@@ -174,6 +174,82 @@ function splitTopLevelClauses(input: string): Array<{ text: string; offset: numb
 }
 
 /**
+ * Strips inline parenthetical commentary notes inside stitch clauses (e.g. `(photo 1)`,
+ * `(other side chain)`, `(where you already made...)`) while preserving real repeat/group
+ * parentheses like `(sc, inc) x 6` or `FLO: (sc, inc) x 4`.
+ * Restores a comma separator when a stripped note directly precedes the next stitch clause.
+ */
+function stripInlineParentheticalNotes(input: string): string {
+  let out = '';
+  let lastCopied = 0;
+  let lastSepIdx = -1;
+  let depthBracket = 0;
+  let inStar = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === '[') {
+      depthBracket++;
+    } else if (ch === ']' && depthBracket > 0) {
+      depthBracket--;
+    } else if (ch === '*' && depthBracket === 0) {
+      const prevNonSpace = input.slice(0, i).trimEnd().slice(-1);
+      if (prevNonSpace !== ')' && prevNonSpace !== ']') {
+        inStar = !inStar;
+      }
+    } else if ((ch === ',' || ch === ';' || ch === ':') && depthBracket === 0 && !inStar) {
+      lastSepIdx = i;
+    } else if (ch === '(' && depthBracket === 0 && !inStar) {
+      // Find matching closing ')'
+      let depthParen = 1;
+      let closeIdx = -1;
+      for (let j = i + 1; j < input.length; j++) {
+        if (input[j] === '(') depthParen++;
+        else if (input[j] === ')') {
+          depthParen--;
+          if (depthParen === 0) {
+            closeIdx = j;
+            break;
+          }
+        }
+      }
+      if (closeIdx < 0) continue;
+
+      const precedingInClause = input.slice(lastSepIdx + 1, i).trim();
+      const isGroupParen =
+        precedingInClause === '' ||
+        /^(?:(?:in\s+)?(?:blo|flo|pht|phd)|and)$/i.test(precedingInClause);
+
+      if (isGroupParen) {
+        i = closeIdx;
+        continue;
+      }
+
+      // Inline commentary parenthetical -> strip and preserve separator if another clause follows
+      out += input.slice(lastCopied, i);
+      const afterTrimmed = input.slice(closeIdx + 1).trimStart();
+      if (afterTrimmed === '' || afterTrimmed.startsWith(',') || afterTrimmed.startsWith(';')) {
+        // Nothing needed; existing separator or end of string handles it
+      } else if (
+        /^(?:x\b|×|\*|\d+\s*times?\b|times?\b|in\b|into\b|around\b|across\b|and\b|of\b)/i.test(
+          afterTrimmed
+        )
+      ) {
+        out += ' ';
+      } else {
+        out += ', ';
+        lastSepIdx = closeIdx;
+      }
+      lastCopied = closeIdx + 1;
+      i = closeIdx;
+    }
+  }
+
+  out += input.slice(lastCopied);
+  return out;
+}
+
+/**
  * Extracts trailing stitch-count assertion like "(18)", "(10 sts)", "[24]", "— 8 sts"
  * without stripping repeat groups like "(sc, inc) x 6".
  */
@@ -416,7 +492,7 @@ function parseTargetSuffix(
     fifth: 5,
   };
   const fromHookRegex =
-    /(?:(?:starting|empezando)\s+)?\b(?:in|en)\s+(?:the\s+|la\s+)?(\d+(?:st|nd|rd|th|ª|°)?|first|second|third|fourth|fifth|segunda|tercera|cuarta)\s+(?:ch|chain|cad|cadena)\s+(?:from\s+(?:the\s+)?hook|desde\s+el\s+gancho)\s*:?\s*/i;
+    /(?:(?:start(?:ing)?|begin(?:ning)?|empezando)\s+)?\b(?:in|en)\s+(?:the\s+|la\s+)?(\d+(?:st|nd|rd|th|ª|°)?|first|second|third|fourth|fifth|segunda|tercera|cuarta)\s+(?:ch|chain|cad|cadena)\s+(?:from\s+(?:the\s+)?hook|desde\s+el\s+gancho)\s*:?\s*/i;
   const fromHookMatch = working.match(fromHookRegex);
   if (fromHookMatch) {
     const rawOrd = fromHookMatch[1].toLowerCase();
@@ -429,6 +505,19 @@ function parseTargetSuffix(
     const offset = esOrdMap[rawOrd] ?? parseInt(rawOrd, 10) ?? 2;
     const core = working.replace(fromHookRegex, ' ').trim();
     return { core, target: { kind: 'from_hook', offset }, siteOverride };
+  }
+
+  // Previous-round stitch target: "in the 8th stitch of the last round", "into 20th st of previous rnd"
+  const prevRoundStitchMatch = working.match(
+    /\b(?:in|into|en)\s+(?:the\s+)?(\d+)(?:st|nd|rd|th)?\s*(?:sts?|stitch(?:es)?)\s+of\s+(?:the\s+)?(?:last|previous|prev)\s+(?:rnd|round|row)\b/i
+  );
+  if (prevRoundStitchMatch) {
+    const core = working.slice(0, prevRoundStitchMatch.index).trim();
+    return {
+      core,
+      target: { kind: 'prev_round_stitch', stitchIndex: Number(prevRoundStitchMatch[1]) },
+      siteOverride,
+    };
   }
 
   // Chain space: "in next ch-2 sp", "in ch-sp", "in corner sp", "in ch-1 space"
@@ -504,7 +593,7 @@ function parseStatementList(
   diagnostics: PatternDiagnostic[]
 ): StatementNode[] {
   const statements: StatementNode[] = [];
-  const clauses = splitTopLevelClauses(rawBody);
+  const clauses = splitTopLevelClauses(stripInlineParentheticalNotes(rawBody));
 
   for (const clauseObj of clauses) {
     // Also split "ch 1 and turn" or "border around and do 2 sc at the corners" carefully:
@@ -762,14 +851,15 @@ function parseStatementList(
         continue;
       }
 
-      // Skip stitches: "sk 2", "skip next 2 sts", "sk next ch", "saltar 1"
+      // Skip stitches: "sk 2", "skip next 2 sts", "sk next ch", "skip slst", "saltar 1"
       const skipMatch = part.match(
-        /^(?:sk|skip|saltar)(?:\s+(?:the\s+|el\s+)?(?:next|siguiente))?(?:\s+(\d+))?\s*(?:sts?|stitches|chs?|chains|sp|pts?|puntos?)?$/i
+        /^(?:sk|skip|saltar)(?:\s+(?:the\s+|el\s+)?(?:next|siguiente))?(?:\s+(\d+))?\s*(?:(sl\s*st|slst|slip\s+stitch(?:es)?)|sts?|stitches|chs?|chains|sp|pts?|puntos?)?$/i
       );
       if (skipMatch) {
         statements.push({
           type: 'skip_op',
           count: skipMatch[1] ? Number(skipMatch[1]) : 1,
+          skipKind: skipMatch[2] ? 'sl_st' : undefined,
           span,
         });
         continue;
@@ -838,6 +928,10 @@ function parseStatementList(
       // Parse target suffix ("in MR", "in 2nd ch from hook", "in ch-2 sp", "in same st", "around")
       const { core, target, siteOverride } = parseTargetSuffix(part);
       part = core.trim();
+      if (target.kind === 'from_hook' && part === '') {
+        statements.push({ type: 'from_hook_op', offset: target.offset, span });
+        continue;
+      }
 
       // Prefix loop modifier: "BLO 6 sc", "FLO sc", "PHT 6 pb", "FPdc", "BPdc"
       let site: AttachmentSite = siteOverride ?? 'both_loops';
@@ -1017,7 +1111,10 @@ function parseStatementList(
           type: 'stitch_op',
           stitch: mapped,
           count: explicitCount ?? 1,
-          consumePerStitch: mapped === 'ch' || mapped === 'magic_ring' ? 0 : 1,
+          consumePerStitch:
+            mapped === 'ch' || mapped === 'magic_ring' || target.kind === 'prev_round_stitch'
+              ? 0
+              : 1,
           fanPerParent: 1,
           site: finalSite,
           target,

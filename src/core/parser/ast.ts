@@ -15,6 +15,7 @@ export type TargetMode =
   | { kind: 'chain_space' } // e.g. "in next ch-2 sp"
   | { kind: 'magic_ring' } // e.g. "6 sc in a magic ring"
   | { kind: 'picot_base'; chainLength: number } // Closes a picot into the stitch immediately before its chains
+  | { kind: 'prev_round_stitch'; stitchIndex: number } // e.g. "in the 8th stitch of the last round" (1-based)
   | { kind: 'all_remaining' }; // e.g. "sc in each st around" / "sc across"
 
 export type StatementNode =
@@ -52,6 +53,12 @@ export type StatementNode =
   | {
       type: 'skip_op';
       count: number;
+      skipKind?: StitchKind;
+      span: SourceSpan;
+    }
+  | {
+      type: 'from_hook_op';
+      offset: number;
       span: SourceSpan;
     }
   | {

@@ -47,6 +47,8 @@ class PieceCompiler {
   private isJoinedChainRing = false;
   private ringClusterCursor = 0;
   private spiralQueue: SpiralTarget[] = [];
+  private lastMidRowChainIds: number[] = [];
+  private spurReturnQueue: SpiralTarget[] = [];
   private currentRoundFirstStitchId: number | null = null;
   private prevChainSpaces: ChainSpaceGroup[] = [];
   private currentRowChainSpaces: ChainSpaceGroup[] = [];
@@ -220,7 +222,7 @@ class PieceCompiler {
           needed += s.count * s.consumePerStitch;
         }
       } else if (s.type === 'skip_op') {
-        needed += s.count;
+        needed += s.skipKind === 'sl_st' ? 0 : s.count;
       } else if (s.type === 'repeat_op' && typeof s.times === 'number') {
         if (s.sharedTarget) {
           needed += s.times;
@@ -377,6 +379,8 @@ class PieceCompiler {
       this.currentRowChainSpaces = [];
     }
     this.currentRoundFirstStitchId = null;
+    this.lastMidRowChainIds = [];
+    this.spurReturnQueue = [];
 
     const state = {
       rowNumber: rowAst.rowNumber,
@@ -467,6 +471,11 @@ class PieceCompiler {
   }
 
   private consumeParentTarget(preferredSite: AttachmentSite): StitchAnchor[] {
+    if (this.spurReturnQueue.length > 0) {
+      const next = this.spurReturnQueue.shift()!;
+      const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
+      return [{ targetStitchId: next.stitchId, site }];
+    }
     if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
       const next = this.spiralQueue.shift();
       if (!next) {
@@ -579,11 +588,23 @@ class PieceCompiler {
         case 'skip_op': {
           if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
             for (let k = 0; k < stmt.count; k++) {
-              this.spiralQueue.shift();
+              if (stmt.skipKind) {
+                const peek = this.spiralQueue[0];
+                if (peek && this.stitches[peek.stitchId]?.kind === stmt.skipKind) {
+                  this.spiralQueue.shift();
+                }
+              } else {
+                this.spiralQueue.shift();
+              }
             }
           } else {
             this.flatCursor += this.flatDir * stmt.count;
           }
+          break;
+        }
+
+        case 'from_hook_op': {
+          this.activateFromHookOffset(stmt.offset, state);
           break;
         }
 
@@ -677,6 +698,94 @@ class PieceCompiler {
         case 'stitch_op': {
           this.executeStitchOp(stmt, i, stmts, state, sharedAnchorOverride, inRepeatGroup);
           break;
+        }
+      }
+    }
+  }
+
+  private activateFromHookOffset(
+    offset: number,
+    state: {
+      workedCount: number;
+      emittedRowIds: number[];
+    }
+  ): void {
+    if (
+      (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
+      this.lastMidRowChainIds.length >= offset
+    ) {
+      const skipCount = Math.max(1, offset - 1);
+      const splitIdx = Math.max(0, this.lastMidRowChainIds.length - skipCount);
+      const usableIds = this.lastMidRowChainIds.slice(0, splitIdx);
+      const skippedIds = this.lastMidRowChainIds.slice(splitIdx);
+
+      for (const sid of skippedIds) {
+        this.stitches[sid].isTurningChain = true;
+        this.stitches[sid].label = 'spur turning ch';
+        const qIdx = this.spiralQueue.findIndex((q) => q.stitchId === sid);
+        if (qIdx >= 0) {
+          this.spiralQueue.splice(qIdx, 1);
+        }
+        const eIdx = state.emittedRowIds.indexOf(sid);
+        if (eIdx >= 0) {
+          state.emittedRowIds.splice(eIdx, 1);
+          state.workedCount = Math.max(0, state.workedCount - 1);
+        }
+      }
+
+      // Mid-round chain spurs are worked directly stitch-for-stitch (not as a chain-space arch)
+      const chainSet = new Set(this.lastMidRowChainIds);
+      for (const cid of this.lastMidRowChainIds) {
+        this.stitches[cid].chainSpaceId = undefined;
+      }
+      this.chainSpaces = this.chainSpaces.filter(
+        (cs) => !cs.chainStitchIds.some((id) => chainSet.has(id))
+      );
+      this.currentRowChainSpaces = this.currentRowChainSpaces.filter(
+        (cs) => !cs.chainStitchIds.some((id) => chainSet.has(id))
+      );
+
+      for (const uid of usableIds) {
+        const qEntry = this.spiralQueue.find((q) => q.stitchId === uid);
+        if (qEntry) {
+          qEntry.site = 'chain_underside';
+        }
+      }
+
+      this.spurReturnQueue = [...usableIds]
+        .reverse()
+        .map((stitchId) => ({ stitchId, site: 'both_loops' }));
+      this.lastMidRowChainIds = [];
+      return;
+    }
+
+    const pieceRowCount = this.rows.filter((r) => r.pieceId === this.piece.id).length;
+    if (
+      (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
+      this.foundationIds.length > 0 &&
+      this.spiralQueue.length === this.foundationIds.length &&
+      pieceRowCount <= 1
+    ) {
+      // Started on a chain without turns, but works "in 2nd ch from hook" (linear/oval chain start, not a circular ring!)
+      this.workMode = 'flat_rows';
+      this.flatBoundary = this.foundationIds.map((id) => ({
+        stitchId: id,
+        defaultSite: 'both_loops',
+      }));
+      this.flatDir = -1;
+      this.flatCursor = this.flatBoundary.length - 1;
+      this.spiralQueue = [];
+    }
+    if (this.workMode === 'flat_rows') {
+      const skipCount = Math.max(1, offset - 1);
+      // Mark skipped chains near hook as turning chains and move cursor past them
+      for (let s = 0; s < skipCount && this.flatBoundary.length > 0; s++) {
+        const idx = Math.max(0, Math.min(this.flatBoundary.length - 1, this.flatCursor));
+        const skippedId = this.flatBoundary[idx].stitchId;
+        this.stitches[skippedId].isTurningChain = true;
+        this.flatBoundary.splice(idx, 1);
+        if (this.flatDir === -1) {
+          this.flatCursor = idx - 1;
         }
       }
     }
@@ -847,6 +956,7 @@ class PieceCompiler {
         } else if (this.workMode === 'flat_rows') {
           this.replaceFlatParentsWithChildren(0, createdChainIds);
         }
+        this.lastMidRowChainIds = [...createdChainIds];
       }
       return;
     }
@@ -865,6 +975,64 @@ class PieceCompiler {
         anchors: [{ targetStitchId: baseId, site: 'both_loops' }],
         span: stmt.span,
       });
+      return;
+    }
+
+    // Case B3: Anchor stitch into a specific 1-based stitch of the previous round (e.g. "slst in the 8th stitch of the last round")
+    if (stmt.target.kind === 'prev_round_stitch') {
+      this.spurReturnQueue = [];
+      this.lastMidRowChainIds = [];
+      const prevPieceRows = this.rows.filter((r) => r.pieceId === this.piece.id);
+      const prevRow = prevPieceRows[prevPieceRows.length - 1];
+      let targetId = Math.max(0, this.stitches.length - 1);
+      if (prevRow) {
+        const prevRowStitches: number[] = [];
+        for (let id = prevRow.firstStitchId; id <= prevRow.lastStitchId; id++) {
+          const s = this.stitches[id];
+          if (s.pieceId === this.piece.id && !s.isTurningChain && s.kind !== 'magic_ring') {
+            prevRowStitches.push(id);
+          }
+        }
+        if (prevRowStitches.length > 0) {
+          const targetIdx = Math.max(
+            0,
+            Math.min(prevRowStitches.length - 1, stmt.target.stitchIndex - 1)
+          );
+          targetId = prevRowStitches[targetIdx];
+        }
+      }
+      if (stmt.stitch === 'sl_st') {
+        this.emitStitch({
+          rowNumber: state.rowNumber,
+          rowSourceLine: state.rowSourceLine,
+          indexInRow: state.workedCount,
+          kind: 'sl_st',
+          label: 'sl st (anchor spur)',
+          isTurningChain: true,
+          anchors: [{ targetStitchId: targetId, site: effectiveSite }],
+          span: stmt.span,
+        });
+      } else {
+        for (let iter = 0; iter < stmt.count; iter++) {
+          const st = this.emitStitch({
+            rowNumber: state.rowNumber,
+            rowSourceLine: state.rowSourceLine,
+            indexInRow: state.workedCount,
+            kind: stmt.stitch,
+            label: stmt.stitch.replace('_', ' '),
+            anchors: [{ targetStitchId: targetId, site: effectiveSite }],
+            span: stmt.span,
+          });
+          if (this.currentRoundFirstStitchId === null) this.currentRoundFirstStitchId = st.id;
+          if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
+            this.spiralQueue.push({ stitchId: st.id, site: 'both_loops' });
+          }
+          state.workedCount++;
+          state.nonChainWorkedCount++;
+          state.hasAnchoredInRow = true;
+          state.emittedRowIds.push(st.id);
+        }
+      }
       return;
     }
 
@@ -922,38 +1090,11 @@ class PieceCompiler {
       return;
     }
 
-    // Case D: "in Nth ch from hook" offset adjustment on foundation chain!
+    // Case D: "in Nth ch from hook" offset adjustment on foundation chain or mid-round chain spur!
     if (stmt.target.kind === 'from_hook') {
-      const pieceRowCount = this.rows.filter((r) => r.pieceId === this.piece.id).length;
-      if (
-        (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
-        this.foundationIds.length > 0 &&
-        this.spiralQueue.length === this.foundationIds.length &&
-        pieceRowCount <= 1
-      ) {
-        // Started on a chain without turns, but works "in 2nd ch from hook" (linear/oval chain start, not a circular ring!)
-        this.workMode = 'flat_rows';
-        this.flatBoundary = this.foundationIds.map((id) => ({
-          stitchId: id,
-          defaultSite: 'both_loops',
-        }));
-        this.flatDir = -1;
-        this.flatCursor = this.flatBoundary.length - 1;
-        this.spiralQueue = [];
-      }
-      if (this.workMode === 'flat_rows') {
-        const skipCount = Math.max(1, stmt.target.offset - 1);
-        // Mark skipped chains near hook as turning chains and move cursor past them
-        for (let s = 0; s < skipCount && this.flatBoundary.length > 0; s++) {
-          const idx = Math.max(0, Math.min(this.flatBoundary.length - 1, this.flatCursor));
-          const skippedId = this.flatBoundary[idx].stitchId;
-          this.stitches[skippedId].isTurningChain = true;
-          this.flatBoundary.splice(idx, 1);
-          if (this.flatDir === -1) {
-            this.flatCursor = idx - 1;
-          }
-        }
-      }
+      this.activateFromHookOffset(stmt.target.offset, state);
+    } else {
+      this.lastMidRowChainIds = [];
     }
 
     // Determine how many operations to execute

@@ -915,6 +915,309 @@ Rnd 3: 1 sc in next 6 st (6)
     expect(compiledHook.diagnostics).toEqual([]);
     expect(compiledHook.rows[1].emittedStitchCount).toBe(8);
   });
+
+  it('compiles and solves synthetic winged manta-ray with mid-round chain spurs, inline notes, and shaped 3D wings', () => {
+    const syntheticMantaVerbose = `Manta Body:
+Use sky yarn
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3: sc in next 2 st, inc in next 2 st, sc in next 4 st, inc in next 2 st, sc in next 2 st (16)
+Mark lateral eye spots on round 4.
+Rnd 4: sc in next 3 st, inc in next 3 st, sc in next 5 st, inc in next 3 st, sc in next 2 st (22)
+Rnd 5: sc in next 6 st, inc, sc in next 10 st, inc, sc in next 4 st (24)
+Rnd 6: sc in all 24 st (24)
+Rnd 7: sc in next 8 st, ch 6 (wing tip A), start in second ch from hook (turn note), sc in next 5 st (back edge), slst in the 8th stitch of the last round (anchor left wing base) sc in next 12 st, ch 6, start in second ch from hook, sc in next 5 st, slst in the 20th stitch of the last round (anchor right wing base) sc in next 4 st (44)
+Rnd 8: sc in next 8 st, sc in next 4 st (underside ch), inc (in 5th chain, skip 6th), inc (opposite side start) sc in next 4 st, skip slst (wing join,) sc in next 12 st, sc in next 4 st (underside ch), inc in next st (in 5th chain, skip 6th), inc in next st, sc in next 4 st, skip slst, sc in next 4 st (48)
+Rnd 9-10: sc in all 48 st (48)
+Insert safety eyes between rounds 4 and 5.
+Rnd 11: sc in next 13 st, dec 2 times, sc in next 20 st, dec 2 times, sc in next 7 st (44)
+Rnd 12: sc in next 12 st, dec 2 times, sc in next 18 st, dec 2 times, sc in next 6 st (40)
+Rnd 13: sc in next 11 st, dec 2 times, sc in next 16 st, dec 2 times, sc in next 5 st (36)
+Rnd 14: sc in next 10 st, dec 2 times, sc in next 14 st, dec 2 times, sc in next 4 st (32)
+Rnd 15: sc in next 9 st, dec 2 times, sc in next 12 st, dec 2 times, sc in next 3 st (28)
+Rnd 16: sc in all 28 st (28)
+Rnd 17: sc in next 8 st, dec 2 times, sc in next 10 st, dec 2 times, sc in next 2 st (24)
+Rnd 18: (sc in next 2 st, dec) repeat 6 times (18)
+Stuff the body firmly.
+Rnd 19: (sc in next st, dec) repeat 6 times (12)
+Rnd 20: sc in all 12 st (12)
+Embroider spots on the back with white yarn.
+Rnd 21: (sc in next st, dec) repeat 4 times (8)
+Rnd 22-31: sc in all 8 st (8)
+Rnd 32: (sc in next 2 st, dec) repeat 2 times (6)`;
+
+    const syntheticMantaShort = syntheticMantaVerbose.replace(
+      /Rnd 8:[^\n]+/,
+      'Rnd 8: sc in next 12 st, inc 2 times, sc in next 20 st, inc 2 times, sc in next 8 st (48)'
+    );
+
+    const compiled = compilePattern(syntheticMantaVerbose);
+    const compiledShort = compilePattern(syntheticMantaShort);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiledShort.diagnostics).toEqual([]);
+
+    const expectedCounts = [
+      6, 12, 16, 22, 24, 24, 44, 48, 48, 48, 44, 40, 36, 32, 28, 28, 24, 18, 12, 12, 8, 8, 8, 8,
+      8, 8, 8, 8, 8, 8, 8, 6,
+    ];
+    expect(compiled.rows.map((r) => r.emittedStitchCount)).toEqual(expectedCounts);
+    expect(compiledShort.rows.map((r) => r.emittedStitchCount)).toEqual(expectedCounts);
+
+    // Check Rnd 7 mid-round spur topology: 5 usable ch + 1 turning ch + 5 return sc (reversed) + 1 anchor sl_st per wing
+    const rnd6Work = compiled.stitches.filter(
+      (s) => s.rowNumber === 6 && !s.isTurningChain && s.kind !== 'magic_ring'
+    );
+    const rnd7All = compiled.stitches.filter((s) => s.rowNumber === 7);
+    const rnd7TurningCh = rnd7All.filter((s) => s.isTurningChain && s.kind === 'ch');
+    const rnd7AnchorSl = rnd7All.filter((s) => s.isTurningChain && s.kind === 'sl_st');
+    const rnd7UsableCh = rnd7All.filter((s) => !s.isTurningChain && s.kind === 'ch');
+    expect(rnd7TurningCh.length).toBe(2);
+    expect(rnd7TurningCh.every((s) => s.label === 'spur turning ch')).toBe(true);
+    expect(rnd7AnchorSl.length).toBe(2);
+    expect(rnd7AnchorSl[0].anchors[0]?.targetStitchId).toBe(rnd6Work[7].id); // 8th stitch
+    expect(rnd7AnchorSl[1].anchors[0]?.targetStitchId).toBe(rnd6Work[19].id); // 20th stitch
+    expect(rnd7UsableCh.length).toBe(10);
+
+    const rnd7ReturnSc = rnd7All.filter((s) => {
+      const targetId = s.anchors[0]?.targetStitchId;
+      return targetId !== undefined && rnd7UsableCh.some((c) => c.id === targetId);
+    });
+    expect(rnd7ReturnSc.length).toBe(10);
+    // First wing return stitches anchor into usable chains 4..0 in reverse
+    expect(rnd7ReturnSc.slice(0, 5).map((s) => s.anchors[0].targetStitchId)).toEqual(
+      rnd7UsableCh
+        .slice(0, 5)
+        .reverse()
+        .map((c) => c.id)
+    );
+
+    // Check Rnd 8 underside anchors and exact equivalence between verbose Rnd 8 and short Rnd 8
+    const rnd8Verbose = compiled.stitches.filter((s) => s.rowNumber === 8 && !s.isTurningChain);
+    const rnd8Short = compiledShort.stitches.filter((s) => s.rowNumber === 8 && !s.isTurningChain);
+    expect(
+      rnd8Verbose.filter((s) => s.anchors.some((a) => a.site === 'chain_underside')).length
+    ).toBe(12); // 4 sc + 1 inc (2 stitches) per wing = 12
+    expect(rnd8Verbose.map((s) => s.anchors)).toEqual(rnd8Short.map((s) => s.anchors));
+
+    // Verify 3D geometry invariants
+    const geom = solveStitchGeometry(compiled);
+    for (let i = 0; i < geom.positions.length; i++) {
+      expect(Number.isFinite(geom.positions[i])).toBe(true);
+    }
+
+    const meanStress = geom.stress.reduce((a, b) => a + b, 0) / geom.stress.length;
+    expect(meanStress).toBeLessThan(1.35);
+
+    const getRowXzMetrics = (rowNum: number) => {
+      const sts = compiled.stitches.filter(
+        (s) => s.rowNumber === rowNum && !s.isTurningChain && s.kind !== 'magic_ring'
+      );
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      let sumY = 0;
+      for (const s of sts) {
+        const x = geom.positions[s.id * 3];
+        const y = geom.positions[s.id * 3 + 1];
+        const z = geom.positions[s.id * 3 + 2];
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minZ = Math.min(minZ, z);
+        maxZ = Math.max(maxZ, z);
+        sumY += y;
+      }
+      const spanX = maxX - minX;
+      const spanZ = maxZ - minZ;
+      return {
+        sts,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        spanX,
+        spanZ,
+        majorXz: Math.max(spanX, spanZ),
+        minorXz: Math.min(spanX, spanZ),
+        meanY: sumY / sts.length,
+      };
+    };
+
+    const countXzCrossings = (sts: typeof compiled.stitches) => {
+      const ccw = (p1x: number, p1z: number, p2x: number, p2z: number, p3x: number, p3z: number) =>
+        (p3z - p1z) * (p2x - p1x) > (p2z - p1z) * (p3x - p1x);
+      const intersects = (
+        ax: number,
+        az: number,
+        bx: number,
+        bz: number,
+        cx: number,
+        cz: number,
+        dx: number,
+        dz: number
+      ) =>
+        ccw(ax, az, cx, cz, dx, dz) !== ccw(bx, bz, cx, cz, dx, dz) &&
+        ccw(ax, az, bx, bz, cx, cz) !== ccw(ax, az, bx, bz, dx, dz);
+
+      let crossings = 0;
+      for (let i = 0; i < sts.length; i++) {
+        const iNext = (i + 1) % sts.length;
+        const a = sts[i].id;
+        const b = sts[iNext].id;
+        for (let j = i + 2; j < sts.length; j++) {
+          if (i === 0 && j === sts.length - 1) continue;
+          const jNext = (j + 1) % sts.length;
+          const c = sts[j].id;
+          const d = sts[jNext].id;
+          if (
+            intersects(
+              geom.positions[a * 3],
+              geom.positions[a * 3 + 2],
+              geom.positions[b * 3],
+              geom.positions[b * 3 + 2],
+              geom.positions[c * 3],
+              geom.positions[c * 3 + 2],
+              geom.positions[d * 3],
+              geom.positions[d * 3 + 2]
+            )
+          ) {
+            crossings++;
+          }
+        }
+      }
+      return crossings;
+    };
+
+    const r1 = getRowXzMetrics(1);
+    const r6 = getRowXzMetrics(6);
+    const r7 = getRowXzMetrics(7);
+    const r8 = getRowXzMetrics(8);
+    const r9 = getRowXzMetrics(9);
+    const r10 = getRowXzMetrics(10);
+    const r14 = getRowXzMetrics(14);
+    const r17 = getRowXzMetrics(17);
+    const r20 = getRowXzMetrics(20);
+    const r21 = getRowXzMetrics(21);
+    const r32 = getRowXzMetrics(32);
+
+    expect(countXzCrossings(r6.sts)).toBe(0);
+    expect(countXzCrossings(r7.sts)).toBe(0);
+    expect(countXzCrossings(r8.sts)).toBe(0);
+    expect(countXzCrossings(r10.sts)).toBe(0);
+
+    // Rnd 6 head smoothness & plump oval dome (no accordion zig-zag pleats)
+    expect(r6.minorXz).toBeGreaterThan(4.8);
+    let maxR6RadialJump = 0;
+    for (let i = 0; i < r6.sts.length; i++) {
+      const a = r6.sts[i].id;
+      const b = r6.sts[(i + 1) % r6.sts.length].id;
+      const ra = Math.hypot(geom.positions[a * 3], geom.positions[a * 3 + 2]);
+      const rb = Math.hypot(geom.positions[b * 3], geom.positions[b * 3 + 2]);
+      maxR6RadialJump = Math.max(maxR6RadialJump, Math.abs(rb - ra));
+    }
+    expect(maxR6RadialJump).toBeLessThan(0.45);
+
+    // Spur turning chains & anchor slip stitches stay free of red tension spikes
+    const maxR7Stress = Math.max(...rnd7All.map((s) => geom.stress[s.id]));
+    expect(maxR7Stress).toBeLessThan(1.45);
+
+    // Left/right wing symmetry at Rnd 8-10 (+Z vs -Z wingtips and dorsal-ventral bounds)
+    expect(Math.abs(r8.maxZ + r8.minZ)).toBeLessThan(0.35);
+    expect(Math.abs(r9.maxZ + r9.minZ)).toBeLessThan(0.35);
+    expect(Math.abs(r10.maxZ + r10.minZ)).toBeLessThan(0.35);
+    expect(Math.abs(r8.maxX + r8.minX)).toBeLessThan(0.35);
+    expect(Math.abs(r10.maxX + r10.minX)).toBeLessThan(0.35);
+
+    // Wingtip axis levelness: both wingtips at Rnd 7 and Rnd 10 align closely with Rnd 6's principal major axis
+    let r6Cx = 0;
+    let r6Cz = 0;
+    for (const s of r6.sts) {
+      r6Cx += geom.positions[s.id * 3];
+      r6Cz += geom.positions[s.id * 3 + 2];
+    }
+    r6Cx /= r6.sts.length;
+    r6Cz /= r6.sts.length;
+    let sxx = 0;
+    let sxz = 0;
+    let szz = 0;
+    for (const s of r6.sts) {
+      const dx = geom.positions[s.id * 3] - r6Cx;
+      const dz = geom.positions[s.id * 3 + 2] - r6Cz;
+      sxx += dx * dx;
+      sxz += dx * dz;
+      szz += dz * dz;
+    }
+    const trace = sxx + szz;
+    const disc = Math.hypot(sxx - szz, 2 * sxz);
+    const lam = 0.5 * (trace + disc);
+    let majX = sxx >= szz ? lam - szz : sxz;
+    let majZ = sxx >= szz ? sxz : lam - sxx;
+    const mLen = Math.hypot(majX, majZ) || 1;
+    majX /= mLen;
+    majZ /= mLen;
+    const minAxisX = -majZ;
+    const minAxisZ = majX;
+
+    for (const ringSts of [r7.sts, r10.sts]) {
+      const projSorted = [...ringSts].sort(
+        (a, b) =>
+          (geom.positions[b.id * 3] - r6Cx) * majX +
+          (geom.positions[b.id * 3 + 2] - r6Cz) * majZ -
+          ((geom.positions[a.id * 3] - r6Cx) * majX +
+            (geom.positions[a.id * 3 + 2] - r6Cz) * majZ)
+      );
+      const avgPerp = (slice: typeof ringSts) =>
+        slice.reduce(
+          (acc, s) =>
+            acc +
+            ((geom.positions[s.id * 3] - r6Cx) * minAxisX +
+              (geom.positions[s.id * 3 + 2] - r6Cz) * minAxisZ),
+          0
+        ) / slice.length;
+      expect(Math.abs(avgPerp(projSorted.slice(0, 2)))).toBeLessThan(0.65);
+      expect(Math.abs(avgPerp(projSorted.slice(-2)))).toBeLessThan(0.65);
+    }
+
+    // Wide flat diamond wings at Rnd 8-10 (wingspan > 14 and > 2x thickness)
+    expect(r8.majorXz).toBeGreaterThan(14.5);
+    expect(r9.majorXz).toBeGreaterThan(14.5);
+    expect(r10.majorXz).toBeGreaterThan(14.5);
+    expect(r8.majorXz).toBeGreaterThan(r8.minorXz * 2);
+    expect(r10.majorXz).toBeGreaterThan(r10.minorXz * 2);
+
+    // Monotonic wing taper back toward body
+    expect(r10.majorXz).toBeGreaterThan(r14.majorXz);
+    expect(r14.majorXz).toBeGreaterThan(r17.majorXz);
+    expect(r17.majorXz).toBeGreaterThan(r20.majorXz);
+
+    // Slender cylindrical tail (Rnd 22-31)
+    const tailSts = compiled.stitches.filter(
+      (s) => s.rowNumber >= 22 && s.rowNumber <= 31 && !s.isTurningChain
+    );
+    let tailMinX = Infinity;
+    let tailMaxX = -Infinity;
+    let tailMinY = Infinity;
+    let tailMaxY = -Infinity;
+    let tailMinZ = Infinity;
+    let tailMaxZ = -Infinity;
+    for (const s of tailSts) {
+      tailMinX = Math.min(tailMinX, geom.positions[s.id * 3]);
+      tailMaxX = Math.max(tailMaxX, geom.positions[s.id * 3]);
+      tailMinY = Math.min(tailMinY, geom.positions[s.id * 3 + 1]);
+      tailMaxY = Math.max(tailMaxY, geom.positions[s.id * 3 + 1]);
+      tailMinZ = Math.min(tailMinZ, geom.positions[s.id * 3 + 2]);
+      tailMaxZ = Math.max(tailMaxZ, geom.positions[s.id * 3 + 2]);
+    }
+    expect(tailMaxX - tailMinX).toBeLessThan(4.5);
+    expect(tailMaxZ - tailMinZ).toBeLessThan(4.5);
+    expect(tailMaxY - tailMinY).toBeGreaterThan(7);
+
+    // Strictly increasing mean Y from snout -> wings -> rear body -> tail base -> tail tip
+    expect(r8.meanY).toBeGreaterThan(r1.meanY);
+    expect(r17.meanY).toBeGreaterThan(r8.meanY);
+    expect(r21.meanY).toBeGreaterThan(r17.meanY);
+    expect(r32.meanY).toBeGreaterThan(r21.meanY);
+  });
 });
 
 function computeBounds(pos: Float32Array): {
