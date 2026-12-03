@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-02
+
+### Added
+- Support for traditional North American / Yarnspirations-style printed crochet patterns across `parser.ts` and `syntaxHighlight.tsx`: colon-less and period-ended piece headers (`Body`, `Ears (make 2).`), hard-wrapped PDF continuation line rejoining (mid-clause breaks and wrapped trailing counts), ordinal round/row headers and `to`/`and` ranges (`1 rnd:`, `2nd rnd:`, `3rd to 5th rnds:`, `9th and 10th rnds:`, `1st row:`), yarn/setup-prefixed foundation lines (`With MC, ch 2.`, `Leaving long end..., with MC, ch 6. Join with sl st to first ch...`), period-delimited stitch clauses and bare trailing counts (`. 18 sc.`, `. 12 sts.`), `Rep from * around` repeats, `once`/`twice`/`thrice` multipliers, `2 sc in each sc around` per-parent fans, `1 sc in each of last N sc`, and milestone classification for `Secure safety eyes...` / `With pink yarn, embroider...`.
+- Added synthetic compiler, physics, and syntax-highlighting unit test in `compilerAndPhysics.test.ts` covering printed Yarnspirations conventions, `ch 2` ring starts, and tubular joined-round limbs.
+
+### Fixed
+- Compiled classic `ch 2` + `N sc in 2nd ch from hook` starts as closed single-chain magic-ring substitutes in round mode (`virtualHook.ts`, centered at `(0, 0, 0)` in `solver.ts`) and as single-chain fans in flat-row mode instead of stacking stitches linearly.
+- Prevented decreasing and constant-count multi-round `sc` `joined_rounds` pieces (such as joined foundation-chain legs/tubes) from being flattened as lace motifs in `solver.ts`, placed foundation ring-join slip stitches directly on the foundation chain ring, and enabled upward Y growth enforcement on stitches anchored to unnumbered foundation chains.
+
 ## [0.0.10] - 2026-12-02
 
 ### Added

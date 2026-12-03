@@ -1208,7 +1208,7 @@ export function App() {
             />
           </svg>
           <h1>StitchLens</h1>
-          <span className="brand-badge">v0.0.10</span>
+          <span className="brand-badge">v0.0.11</span>
         </div>
 
         <div className="mobile-only segmented-group" role="group" aria-label="Workspace view">
