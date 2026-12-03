@@ -77,6 +77,9 @@ Sword:
 
   it('compiles and solves all 12 CC0 & Public-Domain starter patterns with zero errors or warnings', () => {
     for (const example of EXAMPLE_PATTERNS) {
+      expect(example.sourceCredit?.trim().length).toBeGreaterThan(0);
+      expect(example.sourceUrl).toMatch(/^https:\/\//);
+      expect(example.patternText).toContain(example.sourceUrl!);
       const compiled = compilePattern(example.patternText, { dialect: example.dialect });
       const issues = compiled.diagnostics.filter(
         (d) => d.severity === 'error' || d.severity === 'warning'
@@ -1701,12 +1704,13 @@ Fasten off and stuff.
     expect(maxStress).toBeLessThan(1.8);
   });
 
-  it('compiles and solves the 8-piece Starlight Pocket Dragon CC0 full-feature showcase cleanly', () => {
+  it('compiles and solves the assembled 9-piece Pocket Dragon Plushie CC0 showcase cleanly', () => {
     const dragonEx = EXAMPLE_PATTERNS.find((e) => e.id === 'starlight_dragon_plushie')!;
     expect(dragonEx).toBeDefined();
     const compiled = compilePattern(dragonEx.patternText, { dialect: dragonEx.dialect });
     expect(compiled.diagnostics).toEqual([]);
-    expect(compiled.pieces.length).toBe(8);
+    expect(compiled.pieces.length).toBe(9);
+    expect(compiled.assemblies.length).toBe(8);
 
     const body = compiled.pieces.find((p) => p.id === 'body')!;
     const bodyRows = compiled.rows.filter((r) => r.pieceId === body.id);
@@ -1714,18 +1718,31 @@ Fasten off and stuff.
       Array.from({ length: 16 }, (_, idx) => idx + 1)
     );
 
-    const tail = compiled.pieces.find((p) => p.id === 'winged_tail')!;
+    const tail = compiled.pieces.find((p) => p.id === 'tail')!;
     expect(tail.workMode).toBe('spiral_rounds');
 
-    const beanie = compiled.pieces.find((p) => p.id === 'ribbed_beanie')!;
-    expect(beanie.tubeSeam?.cinchTop).toBe(true);
+    const leftWing = compiled.pieces.find((p) => p.id === 'left_wing')!;
+    expect(leftWing.workMode).toBe('flat_rows');
 
     const geom = solveStitchGeometry(compiled);
     for (let i = 0; i < geom.positions.length; i++) {
       expect(Number.isFinite(geom.positions[i])).toBe(true);
     }
     const maxStress = Math.max(...geom.stress);
-    expect(maxStress).toBeLessThan(2.6);
+    expect(maxStress).toBeLessThan(3.4);
+
+    const meanX = (pieceId: string) => {
+      const p = compiled.pieces.find((x) => x.id === pieceId)!;
+      return (
+        p.stitchIds.reduce((acc, id) => acc + geom.positions[id * 3], 0) / p.stitchIds.length
+      );
+    };
+    expect(meanX('left_horn')).toBeLessThan(-2);
+    expect(meanX('right_horn')).toBeGreaterThan(2);
+    expect(meanX('left_wing')).toBeLessThan(-3);
+    expect(meanX('right_wing')).toBeGreaterThan(3);
+    expect(meanX('left_foot')).toBeLessThan(-1.5);
+    expect(meanX('right_foot')).toBeGreaterThan(1.5);
   });
 });
 

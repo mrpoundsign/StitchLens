@@ -26,7 +26,10 @@ export const EXAMPLE_PATTERNS: ExamplePattern[] = [
       'Live-drafted flat shield with omitted turns, mixed-height top crest, grey perimeter border, and a 3D magic-ring sword.',
     whatToWatch:
       'Scrub to Row 12 to watch taller center dc stitches arch the top crest, then step into the grey border to see corner 2-sc fans walk around the row ends!',
-    patternText: `Shield [royal]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Shield [royal]:
 1. Ch 2, sc in 2nd ch from hook (1)
 2. Chain, turn, inc (2)
 3. Chain, turn, 2 inc (4)
@@ -64,7 +67,10 @@ Glue or sew sword and shield props onto character`,
       '3D character head with inline mid-round color changes for a dark-brown snout patch plus two attached ears.',
     whatToWatch:
       'Watch how continuous spiral rounds naturally slant the dark-brown muzzle patch slightly—helping designers align colorwork before picking up yarn!',
-    patternText: `Head [tan]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Head [tan]:
 Rnd 1: 6 sc in a magic ring (6)
 Rnd 2: 6 inc (12)
 Rnd 3: [sc, inc] x 6 (18)
@@ -93,104 +99,112 @@ Attach Right Ear to right of Head at Rnd 4`,
   },
   {
     id: 'starlight_dragon_plushie',
-    title: 'Starlight Pocket Dragon & Beanie (Full Showcase)',
+    title: 'Pocket Dragon Plushie (Assembled Showcase)',
     category: 'Props & Plushies',
     difficulty: 'Designer',
     license: 'CC0-1.0',
     dialect: 'US',
     summary:
-      'Complex 8-piece showcase stressing tapestry colorwork, bobbles, mid-round skip gaps, paused/resumed body rounds, chain-spur wings, 3-toe prong joins, partial finishing rounds, BLO/FLO tube-seamed ribbing, radial in-same-st star points, and mixed-height motifs.',
+      'Assembled 9-piece CC0 dragon showcasing tapestry belly colorwork, gold bobble spine spikes, FLO collar, paused/resumed body rounds, flat BLO mixed-height wings (sc/hdc/dc/tr), 3-toe prong-joined feet, partial-round horns, chain-spur spade tail, and live 3D assembly.',
     whatToWatch:
-      'Switch to "Color: Stitch Type" to see sc, inc, dec, ch, sl st, hdc, dc, tr, bobble, and BLO/FLO pop across all 8 pieces, or solo Winged Tail, Clawed Foot (2x), and Ribbed Beanie.',
-    patternText: `# Original CC0-1.0 StitchLens Full-Feature Showcase
+      'View "All Pieces" to inspect the assembled 3D dragon, switch to "Color: Stitch Type" to see sc/inc/dec/ch/sl st/hdc/dc/tr/bobble/BLO/FLO pop, or solo Tail, Wings, or Feet.',
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+# Pocket Dragon Plushie — view "All Pieces" for the assembled 3D dragon, or solo any part in the Piece Selector!
+
 Body [teal]:
 Rnd 1: start 8 sc in a magic ring (8)
 Rnd 2: inc 8 times (16)
 Rnd 3: (sc in next st, inc in next st) repeat 8 times (24)
 Rnd 4: (sc in next 2 st, inc in next st) repeat 8 times (32)
-Rnd 5: 10 sc, [mint] 10 sc, [teal] 12 sc (32)
-Rnd 6: 9 sc, [mint] 12 sc, [teal] 4 sc, [gold] bobble, [teal] 2 sc, [gold] bobble, [teal] 3 sc (32)
-Rnd 7: 9 sc, [mint] 12 sc, [teal] 11 sc (32)
-Rnd 8: 9 sc, [mint] 12 sc, [teal] 4 sc, [gold] bobble, [teal] 2 sc, [gold] bobble, [teal] 3 sc (32)
-Rnd 9: 10 sc, [mint] 10 sc, [teal] 12 sc (32)
-Rnd 10: sc in next 12 st, ch 6 (skip 6 st), sc in next 14 (32)
-Rnd 11: sc in all 32 st (32)
-Rnd 12: FLO 32 sc (32)
-Rnd 13: sc in all 32 st (32)
-Do not fasten off. Next, work the inner pocket before closing the body.
+Rnd 5: 4 sc, [mint] 10 sc, [teal] 18 sc (32)
+Rnd 6: 3 sc, [mint] 12 sc, [teal] 7 sc, [gold] bobble, [teal] 2 sc, [gold] bobble, [teal] 6 sc (32)
+Rnd 7: 3 sc, [mint] 12 sc, [teal] 17 sc (32)
+Rnd 8: 3 sc, [mint] 12 sc, [teal] 7 sc, [gold] bobble, [teal] 2 sc, [gold] bobble, [teal] 6 sc (32)
+Rnd 9: 4 sc, [mint] 10 sc, [teal] 18 sc (32)
+Rnd 10: sc in all 32 st (32)
+Rnd 11: FLO 32 sc (32)
+Rnd 12-13: sc in all 32 st (32)
+Do not fasten off. Next, crochet the snout before closing the top of the head.
 
-Belly Pouch [coral]:
-Foundation: ch 12
-Rnd 1: sc in all 12 st (12)
-Rnd 2: (sc in next 2 st, dec) repeat 3 times (9)
-Rnd 3: (sc in next st, dec) repeat 3 times (6)
-Fasten off, leaving a tail. We continue crocheting the body.
+Snout [mint]:
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3-4: sc in all 12 st (12)
+Fasten off, leaving a long tail to sew onto the front of the head. We continue crocheting the body.
 
 Rnd 14: (sc in next 2 st, dec) repeat 8 times (24)
 Rnd 15: (sc in next st, dec) repeat 8 times (16)
-Stuff firmly before closing
+Stuff firmly before closing. Embroider eyes between Rnds 12 and 13, 5 stitches apart.
 Rnd 16: dec 8 times (8)
-Fasten off and weave in yarn tail.
+Fasten off and weave in yarn tail to close the top.
 
-Winged Tail [teal]:
-@stuffed false
-Rnd 1: start 6 sc in a magic ring (6)
-Rnd 2: inc 6 times (12)
-Rnd 3: sc in next st, inc in next 2 st, sc in next 4 st, inc in next 2 st, sc in next 3 st (16)
-Rnd 4: sc in next 3 st, ch 5, turn, sc in 2nd ch from hook, sc in next 3 ch, sl st in the 4th stitch of the last round, sc in next 8 st, ch 5, turn, sc in 2nd ch from hook, sc in next 3 ch, sl st in the 12th stitch of the last round, sc in next 5 st (32)
-Rnd 5: sc in next 3 st, sc in next 3 ch, inc in next ch, sc in next 4 st, sc in next 8 st, sc in next 3 ch, inc in next ch, sc in next 4 st, sc in next 5 st (34)
-Rnd 6: sc in next 6 st, dec, sc in next 15 st, dec, sc in next 9 st (32)
-Rnd 7: (sc in next 2 st, dec) repeat 8 times (24)
-Rnd 8: (sc in next st, dec) repeat 8 times (16)
-Rnd 9: (sc in next 2 st, dec) repeat 4 times (12)
-Rnd 10: (sc in next st, dec) repeat 4 times (8)
-Rnd 11-14: sc in all 8 st (8)
-Rnd 15: (sc in next 2 st, dec) repeat 2 times (6)
-Fasten off.
-
-Clawed Foot (2x) [mint]:
-Rnd 1: start 4 sc in a magic ring (4)
-Rnd 2: sc in all 4 st (4)
-Rnd 3: sc in next 2 st on the first toe, sc in next 2 st on the second toe, sc in next 4 st on the third toe, sc in next 2 st on the second toe, sc in next 2 st on the first toe (12)
-Rnd 4: sc in all 12 st (12)
-Rnd 5: (sc in next st, inc in next st) repeat 3 times, sc in next 6 st (15)
-Rnd 6: dec 3 times, sc in next 9 st (12)
-Rnd 7: dec 2 times, sc in next 8 st (10)
-Rnd 8-9: sc in all 10 st (10)
-Fasten off and stuff.
-
-Horn (2x) [gold]:
+Left Horn [gold]:
 Rnd 1: start 4 sc in a magic ring (4)
 Rnd 2: (sc in next st, inc in next st) repeat 2 times (6)
 Rnd 3: (sc in next 2 st, inc in next st) repeat 2 times (8)
-Rnd 4: (sc in next 3 st, inc in next st) repeat 2 times (10)
-Rnd 5: sc in all 10 st (10)
-Rnd 6: sc in next st, sl st in next st (2)
+Rnd 4: sc in next st, sl st in next st (2)
 Do not finish this round. Fasten off.
 
-Ribbed Beanie [violet]:
-Row 1: ch 11, starting in 2nd ch from hook: 8 sc, 2 sl st (10)
-Row 2: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
-Row 3: CC: to lavender, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
-Row 4: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
-Row 5: CC: to violet, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
-Row 6: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
-Row 7: CC: to lavender, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
-Row 8: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
-Row 9: CC: to violet, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
-Row 10: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
-Row 11: CC: to lavender, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
-Row 12: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
-Join the first and last rows together with slip stitches and pull the yarn tight to close the crown.
+Right Horn [gold]:
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: (sc in next st, inc in next st) repeat 2 times (6)
+Rnd 3: (sc in next 2 st, inc in next st) repeat 2 times (8)
+Rnd 4: sc in next st, sl st in next st (2)
+Do not finish this round. Fasten off.
 
-Star Crown [gold]:
+Left Wing [emerald]:
 @stuffed false
-Rnd 1: 5 sc in a magic ring (5)
-Rnd 2: [sc, ch 3, sl st in same st] x 5
+Row 1: ch 7, sc in 2nd ch from hook, sc, hdc, dc, 2 tr (6)
+Row 2: ch 1, turn, BLO 2 tr, BLO dc, BLO hdc, BLO 2 sc (6)
+Row 3: ch 1, turn, BLO 2 sc, BLO hdc, BLO dc, BLO 2 tr (6)
+Fasten off, leaving a tail to sew the inner edge to the back.
 
-Heart Emblem [rose]:
+Right Wing [emerald]:
 @stuffed false
-Rnd 1: sc, 3 dc, 3 hdc, tr, 3 hdc, 3 dc, sc, sl st in a magic ring (15)`,
+Row 1: ch 7, sc in 2nd ch from hook, sc, hdc, dc, 2 tr (6)
+Row 2: ch 1, turn, BLO 2 tr, BLO dc, BLO hdc, BLO 2 sc (6)
+Row 3: ch 1, turn, BLO 2 sc, BLO hdc, BLO dc, BLO 2 tr (6)
+Fasten off, leaving a tail to sew the inner edge to the back.
+
+Left Foot [mint]:
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: sc in all 4 st (4)
+Rnd 3: sc in next 2 st on the first toe, sc in next 2 st on the second toe, sc in next 4 st on the third toe, sc in next 2 st on the second toe, sc in next 2 st on the first toe (12)
+Rnd 4: dec 2 times, sc in next 8 st (10)
+Rnd 5: sc in all 10 st (10)
+Fasten off and stuff lightly.
+
+Right Foot [mint]:
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: sc in all 4 st (4)
+Rnd 3: sc in next 2 st on the first toe, sc in next 2 st on the second toe, sc in next 4 st on the third toe, sc in next 2 st on the second toe, sc in next 2 st on the first toe (12)
+Rnd 4: dec 2 times, sc in next 8 st (10)
+Rnd 5: sc in all 10 st (10)
+Fasten off and stuff lightly.
+
+Tail [teal]:
+@stuffed false
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: sc in next st, inc in next st, sc in next 2 st, inc in next st, sc in next st (8)
+Rnd 3: sc in next st, ch 4, turn, sc in 2nd ch from hook, sc in next 2 ch, sl st in the 2nd stitch of the last round, sc in next 4 st, ch 4, turn, sc in 2nd ch from hook, sc in next 2 ch, sl st in the 6th stitch of the last round, sc in next 3 st (20)
+Rnd 4: sc in next st, sc in next 2 ch, inc in next ch, sc in next 3 st, sc in next 4 st, sc in next 2 ch, inc in next ch, sc in next 3 st, sc in next 3 st (22)
+Rnd 5: (sc in next 2 st, dec) repeat 5 times, sc in next 2 st (17)
+Rnd 6: (sc in next st, dec) repeat 5 times, sc in next 2 st (12)
+Rnd 7: (sc in next st, dec) repeat 4 times (8)
+Rnd 8-10: sc in all 8 st (8)
+Fasten off, leaving a tail to sew onto the lower back.
+
+# Assembly Instructions
+Attach Snout to Body at Rnd 10, Stitch 8..10
+Attach Right Horn to Body at Rnd 14, Stitch 1..2
+Attach Left Horn to Body at Rnd 14, Stitch 12..13
+Attach Right Wing to Body at Rnd 9, Stitch 28..30
+Attach Left Wing to Body at Rnd 9, Stitch 20..22
+Attach Right Foot to Body at Rnd 3, Stitch 3..5
+Attach Left Foot to Body at Rnd 3, Stitch 9..11
+Attach Tail to Body at Rnd 5, Stitch 24..26`,
   },
   {
     id: 'amigurumi_sphere',
@@ -203,7 +217,10 @@ Rnd 1: sc, 3 dc, 3 hdc, tr, 3 hdc, 3 dc, sc, sl st in a magic ring (15)`,
       'The foundational building block of 3D plushies: magic ring start, proportional increases, straight equator, and invisible decreases.',
     whatToWatch:
       'Switch to Diagram 3D view and step across Rnd 2 (2 stitches fanning from each parent) vs Rnd 9 (1 stitch bridging 2 parents in a decrease).',
-    patternText: `Sphere [sky]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Sphere [sky]:
 Rnd 1: 6 sc in a magic ring (6)
 Rnd 2: 6 inc (12)
 Rnd 3: [sc, inc] x 6 (18)
@@ -226,7 +243,10 @@ Fasten off`,
       'One of the #1 beginner hurdles: crocheting down a chain, fanning 3 sc into the end chain, and pivoting onto the underside of the chain.',
     whatToWatch:
       'Step stitch-by-stitch through Rnd 1 as the glowing hook target rounds the tip of the foundation chain and works back along its underside!',
-    patternText: `Oval Pod [mint]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Oval Pod [mint]:
 Foundation: ch 8
 Rnd 1: sc in 2nd ch from hook, 5 sc, 3 sc in last ch, working on opposite side of ch: 5 sc, 2 sc in last ch (16)
 Rnd 2: inc, 5 sc, 3 inc, 5 sc, 2 inc (22)
@@ -244,7 +264,10 @@ Rnds 4-5: 22 sc (22)`,
       'Demonstrates how a single Back-Loop-Only (BLO) round hinges a flat base 90 degrees upward into vertical walls, finished with FPdc/BPdc ribbing.',
     whatToWatch:
       'Inspect Rnd 5 in Diagram 3D mode to see the hook enter strictly the Back Loop (leaving the Front Loop ridge visible around the base!).',
-    patternText: `Basket [oatmeal]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Basket [oatmeal]:
 @stuffed false
 Rnd 1: 6 sc in a magic ring (6)
 Rnd 2: 6 inc (12)
@@ -265,7 +288,10 @@ Rnd 9: CC: to cream, [FPdc, BPdc] x 12 (24)`,
       'Shows why crochet flower patterns look strange on paper: a flat scalloped shell strip coils and hot-glues onto a wire stem!',
     whatToWatch:
       'Solo "Rose Strip" in the Piece Selector vs "All Pieces" to compare the scalloped strip against the coiled, stem-glued 3D flower.',
-    patternText: `Rose Strip [rose]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Rose Strip [rose]:
 @stuffed false
 Row 1: ch 28
 Row 2: dc in 4th ch from hook, [ch 1, sk 1, V-st] x 11
@@ -295,7 +321,10 @@ Glue Leaf to middle of Stem`,
       'Traditional joined motif worked into ch-2 corner spaces and ch-1 side spaces with cheerful round-by-round color changes.',
     whatToWatch:
       'Watch how "(3 dc, ch 2, 3 dc) in next ch-2 sp" anchors 6 tall stitches right into each corner arch of the previous round.',
-    patternText: `Granny Square [gold]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Granny Square [gold]:
 @stuffed false
 Foundation: ch 4, join with sl st to first ch to form a ring
 Rnd 1: ch 3, 2 dc in ring, ch 2, [3 dc in ring, ch 2] x 3, join
@@ -313,7 +342,10 @@ Rnd 3: CC: to teal, ch 3, (2 dc, ch 2, 3 dc) in next ch-2 sp, ch 1, 3 dc in next
       'Demonstrates how turning mid-row ("short rows") inserts a wedge of extra fabric on one side to bend a panel or snout without seaming.',
     whatToWatch:
       'Step through Rows 4-7 to see the hook reverse direction halfway across, leaving unworked stitches waiting neatly until Row 8 sweeps across all 12!',
-    patternText: `Short-Row Wedge [lavender]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Short-Row Wedge [lavender]:
 Row 1: ch 13, sc in 2nd ch from hook, 11 sc (12)
 Row 2: ch 1, turn, 12 sc (12)
 Row 3: ch 1, turn, 12 sc (12)
@@ -336,8 +368,9 @@ Row 9: ch 1, turn, 12 sc (12)`,
     whatToWatch:
       'Rotate the 3D viewport to see how constant over-increasing naturally buckles into organic negative-curvature coral ruffles.',
     sourceCredit: 'Inspired by Dr. Daina Taimiņa (1997 Hyperbolic Crochet) & The Institute For Figuring',
-    sourceUrl: 'https://www.theiff.org/oexhibits/oe1e.html',
-    patternText: `Coral Reef [coral]:
+    sourceUrl: 'https://crochetcoralreef.org/',
+    patternText: `# Source: Inspired by Dr. Daina Taimiņa & the Crochet Coral Reef (CC0-1.0) — https://crochetcoralreef.org/
+Coral Reef [coral]:
 @stuffed false
 Rnd 1: 6 sc in a magic ring (6)
 Rnd 2: 6 inc (12)
@@ -358,7 +391,10 @@ Rnd 7: CC: to lemon, [2 sc, inc] x 18 (72)`,
       'Side-by-side height comparison of single, half-double, double, and treble crochet rows on a flat swatch.',
     whatToWatch:
       'Switch Color Mode to "Stitch Type" to compare post lengths of sc (1.0x), hdc (1.45x), dc (2.0x), and tr (2.65x).',
-    patternText: `Height Sampler [sky]:
+    sourceCredit: 'Original StitchLens CC0-1.0 pattern',
+    sourceUrl: 'https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts',
+    patternText: `# Source: Original StitchLens pattern (CC0-1.0) — https://github.com/mrpoundsign/StitchLens/blob/main/src/examples/catalog.ts
+Height Sampler [sky]:
 Row 1: ch 11, sc in 2nd ch from hook, 9 sc (10)
 Row 2: ch 1, turn, 10 sc (10)
 Row 3: ch 2, turn, 10 hdc (10)
@@ -377,9 +413,9 @@ Row 6: ch 1, turn, 10 sc (10)`,
       'Adapted from Jane Eayre Fryer\'s "The Mary Frances Knitting and Crocheting Book" (1918, Public Domain) featuring chain arches and picots.',
     whatToWatch:
       'Step through Rnd 3 to watch each ch-3 picot bud sit atop the lace shell arches.',
-    sourceCredit: 'Jane Eayre Fryer, "The Mary Frances Knitting and Crocheting Book" (1918) — Project Gutenberg',
-    sourceUrl: 'https://www.gutenberg.org/ebooks/25305',
-    patternText: `# Source: Adapted from "The Mary Frances Knitting and Crocheting Book" (1918, Public Domain, https://www.gutenberg.org/ebooks/25305)
+    sourceCredit: 'Jane Eayre Fryer, "The Mary Frances Knitting and Crocheting Book" (1918) — Project Gutenberg #52396',
+    sourceUrl: 'https://www.gutenberg.org/ebooks/52396',
+    patternText: `# Source: Adapted from "The Mary Frances Knitting and Crocheting Book" (1918, Public Domain) — https://www.gutenberg.org/ebooks/52396
 Vintage Medallion [ivory]:
 @stuffed false
 Foundation: ch 6, join with sl st to first ch to form a ring

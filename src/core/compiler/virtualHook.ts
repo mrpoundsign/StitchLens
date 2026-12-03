@@ -1752,10 +1752,19 @@ function hydrateAssemblyConstraints(
       const hostId = resolvePieceId(hostTarget.hostPiece);
       if (childRows.length > 0) {
         const lastRow = childRows[childRows.length - 1];
+        const prevRow = childRows.length >= 2 ? childRows[childRows.length - 2] : undefined;
+        // If the final row is a tiny partial finishing round (e.g. 2-st slip-stitch finish on a 10-st rim),
+        // attach by the full open base rim of the preceding round so the piece sits symmetrically.
+        const attachRow =
+          prevRow &&
+          prevRow.emittedStitchCount >= 6 &&
+          lastRow.emittedStitchCount <= Math.floor(prevRow.emittedStitchCount * 0.45)
+            ? prevRow
+            : lastRow;
         childStitches = child.stitchIds.filter(
           (id) =>
-            id >= lastRow.firstStitchId &&
-            id <= lastRow.lastStitchId &&
+            id >= attachRow.firstStitchId &&
+            id <= attachRow.lastStitchId &&
             !stitches[id].isTurningChain
         );
       }

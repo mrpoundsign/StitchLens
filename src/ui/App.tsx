@@ -22,6 +22,11 @@ import {
 } from '../renderer/CrochetViewport';
 import { decodeShareHash, encodeShareHash } from '../utils/shareCodec';
 import {
+  extractLineLinksMap,
+  findUrlAtOffset,
+  formatShortUrlLabel,
+} from '../utils/editorLinks';
+import {
   createBuffer,
   deleteBuffer,
   duplicateBuffer,
@@ -157,6 +162,11 @@ export function App() {
     null
   );
   const hoverCloseTimerRef = useRef<number | null>(null);
+  const [hoveredLinkLine, setHoveredLinkLine] = useState<{ line: number; topPx: number } | null>(
+    null
+  );
+  const [isModKeyHeld, setIsModKeyHeld] = useState<boolean>(false);
+  const linkHoverCloseTimerRef = useRef<number | null>(null);
 
   const sliderId = useId();
   const activeTabId = useId();
@@ -271,6 +281,7 @@ export function App() {
       setSoloPieceId(null);
       setPinningPieceId(null);
       setHoveredDiagLine(null);
+      setHoveredLinkLine(null);
       if (opts?.fitCamera !== false) {
         needsCameraFitRef.current = true;
       }
@@ -1008,6 +1019,8 @@ export function App() {
     return map;
   }, [compiled.diagnostics]);
 
+  const lineLinksMap = useMemo(() => extractLineLinksMap(patternText), [patternText]);
+
   const highlightedLines = useMemo(
     () =>
       patternText
@@ -1015,6 +1028,27 @@ export function App() {
         .map((line, idx) => highlightPatternLine(line, idx, lineSeverityMap.get(idx + 1))),
     [patternText, lineSeverityMap]
   );
+
+  useEffect(() => {
+    const syncMod = (e: KeyboardEvent) => {
+      setIsModKeyHeld(e.ctrlKey || e.metaKey);
+    };
+    const clearMod = () => setIsModKeyHeld(false);
+    window.addEventListener('keydown', syncMod);
+    window.addEventListener('keyup', syncMod);
+    window.addEventListener('blur', clearMod);
+    return () => {
+      window.removeEventListener('keydown', syncMod);
+      window.removeEventListener('keyup', syncMod);
+      window.removeEventListener('blur', clearMod);
+      if (hoverCloseTimerRef.current !== null) {
+        window.clearTimeout(hoverCloseTimerRef.current);
+      }
+      if (linkHoverCloseTimerRef.current !== null) {
+        window.clearTimeout(linkHoverCloseTimerRef.current);
+      }
+    };
+  }, []);
 
   const openDiagHover = (line: number, topPx: number) => {
     if (hoverCloseTimerRef.current !== null) {
@@ -1032,6 +1066,33 @@ export function App() {
       setHoveredDiagLine(null);
       hoverCloseTimerRef.current = null;
     }, 220);
+  };
+
+  const openLinkHover = (line: number, topPx: number) => {
+    if (linkHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(linkHoverCloseTimerRef.current);
+      linkHoverCloseTimerRef.current = null;
+    }
+    setHoveredLinkLine({ line, topPx });
+  };
+
+  const scheduleCloseLinkHover = () => {
+    if (linkHoverCloseTimerRef.current !== null) {
+      window.clearTimeout(linkHoverCloseTimerRef.current);
+    }
+    linkHoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoveredLinkLine(null);
+      linkHoverCloseTimerRef.current = null;
+    }, 240);
+  };
+
+  const getLineBottomInStackPx = (ta: HTMLTextAreaElement, lineNum: number): number => {
+    const stackEl = ta.closest('.editor-highlight-stack');
+    if (!stackEl) return 28;
+    const taRect = ta.getBoundingClientRect();
+    const stackRect = stackEl.getBoundingClientRect();
+    const lineBottom = taRect.top - stackRect.top + editorPadTop + lineNum * editorLineHeight + 2;
+    return Math.max(24, Math.min(stackRect.height - 40, lineBottom));
   };
 
   const handleApplyDeclaredCountFix = (lineNum: number, expectedCount: number) => {
@@ -1584,7 +1645,9 @@ export function App() {
                       </pre>
                       <textarea
                         ref={textareaRef}
-                        className="pattern-textarea"
+                        className={`pattern-textarea${
+                          isModKeyHeld && hoveredLinkLine ? ' pattern-textarea-link-mod' : ''
+                        }`}
                         aria-label="Crochet pattern instructions"
                         placeholder={
                           'Paste or type a crochet pattern here, drop a .txt file, or click "Examples" above...\n\nExample:\nHead [tan]:\n1. 6 sc in a magic ring (6)\n2. 6 inc (12)\n3. (sc, inc) x 6 (18)'
@@ -1595,23 +1658,53 @@ export function App() {
                         autoCorrect="off"
                         value={patternText}
                         onMouseMove={(e) => {
-                          if (compiled.diagnostics.length === 0) return;
+                          if (compiled.diagnostics.length === 0 && lineLinksMap.size === 0) return;
                           const ta = textareaRef.current;
-                          const stackEl = ta?.closest('.editor-highlight-stack');
-                          if (!ta || !stackEl) return;
+                          if (!ta) return;
                           const taRect = ta.getBoundingClientRect();
-                          const stackRect = stackEl.getBoundingClientRect();
                           const relY = e.clientY - taRect.top - editorPadTop;
                           const lineNum = Math.floor(relY / editorLineHeight) + 1;
                           if (lineDiagnosticsMap.has(lineNum)) {
-                            const lineBottomInStack =
-                              taRect.top - stackRect.top + editorPadTop + lineNum * editorLineHeight + 2;
-                            openDiagHover(
-                              lineNum,
-                              Math.max(24, Math.min(stackRect.height - 40, lineBottomInStack))
-                            );
-                          } else if (hoveredDiagLine !== null) {
-                            scheduleCloseDiagHover();
+                            openDiagHover(lineNum, getLineBottomInStackPx(ta, lineNum));
+                            if (hoveredLinkLine !== null) setHoveredLinkLine(null);
+                          } else {
+                            if (hoveredDiagLine !== null) {
+                              scheduleCloseDiagHover();
+                            }
+                            if (lineLinksMap.has(lineNum)) {
+                              openLinkHover(lineNum, getLineBottomInStackPx(ta, lineNum));
+                            } else if (hoveredLinkLine !== null) {
+                              scheduleCloseLinkHover();
+                            }
+                          }
+                        }}
+                        onMouseLeave={() => {
+                          if (hoveredDiagLine !== null) scheduleCloseDiagHover();
+                          if (hoveredLinkLine !== null) scheduleCloseLinkHover();
+                        }}
+                        onClick={(e) => {
+                          const ta = e.currentTarget;
+                          const clickedUrl = findUrlAtOffset(ta.value, ta.selectionStart);
+                          if (clickedUrl && (e.ctrlKey || e.metaKey)) {
+                            e.preventDefault();
+                            window.open(clickedUrl, '_blank', 'noopener,noreferrer');
+                            return;
+                          }
+                          if (clickedUrl) {
+                            const lineNum = ta.value.slice(0, ta.selectionStart).split('\n').length;
+                            openLinkHover(lineNum, getLineBottomInStackPx(ta, lineNum));
+                          } else if (hoveredLinkLine !== null) {
+                            setHoveredLinkLine(null);
+                          }
+                        }}
+                        onKeyUp={(e) => {
+                          const ta = e.currentTarget;
+                          const caretUrl = findUrlAtOffset(ta.value, ta.selectionStart);
+                          if (caretUrl) {
+                            const lineNum = ta.value.slice(0, ta.selectionStart).split('\n').length;
+                            openLinkHover(lineNum, getLineBottomInStackPx(ta, lineNum));
+                          } else if (hoveredLinkLine !== null) {
+                            setHoveredLinkLine(null);
                           }
                         }}
                         onDragOver={(e) => {
@@ -1697,6 +1790,42 @@ export function App() {
                       ))}
                     </div>
                   )}
+
+                  {hoveredLinkLine &&
+                    !hoveredDiagLine &&
+                    lineLinksMap.has(hoveredLinkLine.line) && (
+                      <div
+                        className="editor-link-popover"
+                        style={{ top: `${hoveredLinkLine.topPx}px` }}
+                        onMouseEnter={() => {
+                          if (linkHoverCloseTimerRef.current !== null) {
+                            window.clearTimeout(linkHoverCloseTimerRef.current);
+                            linkHoverCloseTimerRef.current = null;
+                          }
+                        }}
+                        onMouseLeave={scheduleCloseLinkHover}
+                      >
+                        {lineLinksMap.get(hoveredLinkLine.line)!.map((span) => (
+                          <a
+                            key={`${span.start}-${span.url}`}
+                            href={span.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="editor-link-action"
+                            title={span.url}
+                          >
+                            <span className="editor-link-label">
+                              Open {formatShortUrlLabel(span.url)} ↗
+                            </span>
+                            <span className="editor-link-hint">
+                              {/Mac|iPhone|iPad/i.test(navigator.platform)
+                                ? '⌘+Click'
+                                : 'Ctrl+Click'}
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                 </div>
 
                 {(compiled.diagnostics.length > 0 || implicitTurnRows.length > 0) && (

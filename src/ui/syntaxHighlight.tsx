@@ -1,5 +1,29 @@
 import { ReactNode } from 'react';
 import { isYarnColorPhrase } from '../core/parser/colors';
+import { extractUrlsInLine } from '../utils/editorLinks';
+
+function renderTextWithUrls(text: string, keyPrefix: string): ReactNode {
+  const spans = extractUrlsInLine(text);
+  if (spans.length === 0) return text;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (let i = 0; i < spans.length; i++) {
+    const s = spans[i];
+    if (s.start > cursor) {
+      parts.push(text.slice(cursor, s.start));
+    }
+    parts.push(
+      <span key={`${keyPrefix}-u-${i}`} className="syn-url">
+        {text.slice(s.start, s.end)}
+      </span>
+    );
+    cursor = s.end;
+  }
+  if (cursor < text.length) {
+    parts.push(text.slice(cursor));
+  }
+  return parts;
+}
 
 function renderHighlightedClause(text: string, keyPrefix: string): ReactNode[] {
   const tokenRegex =
@@ -94,7 +118,7 @@ function computeHighlightedLine(
 
   // 1. Explicit full-line comment (# or //)
   if (trimmed.startsWith('#') || trimmed.startsWith('//')) {
-    return <span className="syn-comment">{rawLine}</span>;
+    return <span className="syn-comment">{renderTextWithUrls(rawLine, 'cm')}</span>;
   }
 
   // 2. @directive or plain-English Assembly sentence
@@ -107,7 +131,9 @@ function computeHighlightedLine(
     return (
       <>
         <span className="syn-directive">{mainPart}</span>
-        {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+        {trailingComment && (
+          <span className="syn-comment">{renderTextWithUrls(trailingComment, 'tc')}</span>
+        )}
       </>
     );
   }
@@ -123,7 +149,9 @@ function computeHighlightedLine(
       return (
         <>
           <span className="syn-piece-header">{mainPart}</span>
-          {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+          {trailingComment && (
+            <span className="syn-comment">{renderTextWithUrls(trailingComment, 'tc')}</span>
+          )}
         </>
       );
     }
@@ -143,7 +171,9 @@ function computeHighlightedLine(
         <>
           <span className="syn-modifier">{prefix}</span>
           {renderHighlightedClause(rest, 'c')}
-          {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+          {trailingComment && (
+            <span className="syn-comment">{renderTextWithUrls(trailingComment, 'tc')}</span>
+          )}
         </>
       );
     }
@@ -158,8 +188,12 @@ function computeHighlightedLine(
         <span className="syn-modifier">{naturalColorMatch[1]}</span>
         <span className="syn-stitch">{naturalColorMatch[2]}</span>
         {naturalColorMatch[3]}
-        {naturalColorMatch[4] && <span className="syn-comment">{naturalColorMatch[4]}</span>}
-        {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+        {naturalColorMatch[4] && (
+          <span className="syn-comment">{renderTextWithUrls(naturalColorMatch[4], 'nc')}</span>
+        )}
+        {trailingComment && (
+          <span className="syn-comment">{renderTextWithUrls(trailingComment, 'tc')}</span>
+        )}
       </>
     );
   }
@@ -200,7 +234,9 @@ function computeHighlightedLine(
             {countSuffix}
           </span>
         )}
-        {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+        {trailingComment && (
+          <span className="syn-comment">{renderTextWithUrls(trailingComment, 'tc')}</span>
+        )}
       </>
     );
   }
@@ -214,7 +250,9 @@ function computeHighlightedLine(
     return (
       <>
         {renderHighlightedClause(mainPart, 'f')}
-        {trailingComment && <span className="syn-comment">{trailingComment}</span>}
+        {trailingComment && (
+          <span className="syn-comment">{renderTextWithUrls(trailingComment, 'tc')}</span>
+        )}
       </>
     );
   }
@@ -226,7 +264,7 @@ function computeHighlightedLine(
         diagnosticSeverity ? `syn-squiggle syn-squiggle-${diagnosticSeverity}` : ''
       }`}
     >
-      {rawLine}
+      {renderTextWithUrls(rawLine, 'nt')}
     </span>
   );
 }

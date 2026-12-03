@@ -969,6 +969,58 @@
     background-color: color-mix(in srgb, var(--brand-mint) 28%, var(--bg-subtle));
   }
 
+  .pattern-textarea-link-mod {
+    cursor: pointer;
+  }
+
+  .editor-link-popover {
+    position: absolute;
+    inset-inline-start: 3.9rem;
+    max-inline-size: min(26rem, calc(100% - 4.4rem));
+    z-index: 24;
+    padding: 0.35rem 0.55rem;
+    border-radius: 0.48rem;
+    background-color: var(--bg-surface);
+    border: 1px solid color-mix(in srgb, var(--brand-accent) 45%, var(--border-ui));
+    box-shadow: 0 8px 20px rgba(2, 6, 23, 0.32);
+    font-size: 0.74rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .editor-link-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--brand-accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .editor-link-action:hover {
+    color: var(--brand-mint);
+    text-decoration: underline;
+  }
+
+  .editor-link-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .editor-link-hint {
+    flex-shrink: 0;
+    font-size: 0.66rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    padding: 0.08rem 0.32rem;
+    border-radius: 0.28rem;
+    border: 1px solid var(--border-ui);
+    background-color: var(--bg-subtle);
+  }
+
   .pattern-textarea::placeholder {
     color: var(--text-secondary);
     opacity: 0.75;
@@ -983,6 +1035,14 @@
   .syn-comment {
     color: var(--text-secondary);
     font-style: italic;
+  }
+
+  .syn-url {
+    color: var(--brand-accent);
+    font-style: normal;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1px;
   }
 
   .syn-piece-header {

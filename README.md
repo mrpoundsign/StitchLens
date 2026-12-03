@@ -14,7 +14,7 @@
   - Scrub by stitch or row/round while a glowing target ring and 3D crochet hook tip highlight the exact loop(s) your hook enters next.
   - Includes **US ↔ UK Terminology**, **Right-Handed ↔ Left-Handed Mirroring**, **Tension Heatmap**, and zero-backend **Shareable URL Links** (`#z=...`).
 - **12 CC0-1.0 & Pre-1930 Public Domain Starter Patterns**:
-  - Covers flat swatches, pointed crest shields, magic-ring spheres, 3D ovals, `BLO` baskets with post-stitch ribbing, short-row bends, classic granny squares, hyperbolic coral ruffles, 3D coiled/glued roses on floral wire stems, multi-piece plushie heads with tapestry muzzles, the 8-piece Starlight Pocket Dragon full-feature showcase, and a 1918 vintage picot medallion.
+  - Covers flat swatches, pointed crest shields, magic-ring spheres, 3D ovals, `BLO` baskets with post-stitch ribbing, short-row bends, classic granny squares, hyperbolic coral ruffles, 3D coiled/glued roses on floral wire stems, multi-piece plushie heads with tapestry muzzles, the assembled 9-piece Pocket Dragon Plushie showcase, and a 1918 vintage picot medallion.
 
 ## Local Development
 

@@ -8,4 +8,4 @@ All example crochet patterns bundled in `src/examples/catalog.ts` are either:
 
 2. **Pre-1930 Historical Public-Domain Works (`Public Domain - US Pre-1930`)**:
    - Adapted from works whose copyright has expired into the public domain in the United States and worldwide, specifically:
-     - Jane Eayre Fryer, *The Mary Frances Knitting and Crocheting Book* (1918), archived via [Project Gutenberg eBook #29224](https://www.gutenberg.org/ebooks/29224).
+     - Jane Eayre Fryer, *The Mary Frances Knitting and Crocheting Book* (1918), archived via [Project Gutenberg eBook #52396](https://www.gutenberg.org/ebooks/52396).
