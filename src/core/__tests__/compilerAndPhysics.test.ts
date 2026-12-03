@@ -1650,6 +1650,56 @@ Fasten off and stuff.
     const maxStress = Math.max(...geom.stress);
     expect(maxStress).toBeLessThan(2.0);
   });
+
+  it('anchors rolled_rose_bouquet Calyx sepals onto all 5 Rnd 1 parents centered on the stem', () => {
+    const roseEx = EXAMPLE_PATTERNS.find((e) => e.id === 'rolled_rose_bouquet')!;
+    const compiled = compilePattern(roseEx.patternText, { dialect: roseEx.dialect });
+    expect(compiled.diagnostics).toEqual([]);
+
+    const calyx = compiled.pieces.find((p) => p.id === 'calyx')!;
+    const rnd1Ids = new Set(
+      calyx.stitchIds.filter(
+        (id) =>
+          compiled.stitches[id].rowNumber === 1 && compiled.stitches[id].kind !== 'magic_ring'
+      )
+    );
+    expect(rnd1Ids.size).toBe(5);
+
+    const rnd2Work = calyx.stitchIds
+      .map((id) => compiled.stitches[id])
+      .filter((s) => s.rowNumber === 2 && s.kind !== 'ch');
+    expect(rnd2Work.length).toBe(10); // 5 pairs of (sc, sl st in same st)
+    expect(rnd2Work.every((s) => s.anchors.length === 1)).toBe(true);
+
+    const referencedParents = new Set(rnd2Work.map((s) => s.anchors[0].targetStitchId));
+    expect(referencedParents).toEqual(rnd1Ids);
+
+    const geom = solveStitchGeometry(compiled);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let sumX = 0;
+    let sumZ = 0;
+    let maxStress = 0;
+    for (const id of calyx.stitchIds) {
+      const x = geom.positions[id * 3];
+      const z = geom.positions[id * 3 + 2];
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+      sumX += x;
+      sumZ += z;
+      maxStress = Math.max(maxStress, geom.stress[id]);
+    }
+    const meanX = sumX / calyx.stitchIds.length;
+    const meanZ = sumZ / calyx.stitchIds.length;
+    expect(Math.hypot(meanX, meanZ)).toBeLessThan(0.6);
+    expect(maxX - minX).toBeLessThan(7.6);
+    expect(maxZ - minZ).toBeLessThan(7.6);
+    expect(maxStress).toBeLessThan(1.8);
+  });
 });
 
 function computeBounds(pos: Float32Array): {

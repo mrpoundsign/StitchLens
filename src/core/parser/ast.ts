@@ -10,7 +10,7 @@ import {
 
 export type TargetMode =
   | { kind: 'next_each' } // Default: each stitch consumes 1 parent
-  | { kind: 'same_stitch' } // Work all into the same parent stitch (e.g. "3 sc in next st", "in last ch")
+  | { kind: 'same_stitch'; reusePrevious?: boolean } // Work into same parent stitch ("3 sc in next st", "sl st in same st")
   | { kind: 'from_hook'; offset: number } // e.g. "in 2nd ch from hook" -> offset = 2
   | { kind: 'chain_space' } // e.g. "in next ch-2 sp"
   | { kind: 'magic_ring' } // e.g. "6 sc in a magic ring"

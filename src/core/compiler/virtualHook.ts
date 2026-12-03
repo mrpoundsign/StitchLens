@@ -57,6 +57,7 @@ class PieceCompiler {
   private currentRowChainSpaces: ChainSpaceGroup[] = [];
   private multiProngCount = 0;
   private activeProngQueues = new Map<string, SpiralTarget[]>();
+  private lastConsumedAnchor: StitchAnchor[] | null = null;
 
   // Flat-row spliced boundary state (Left-to-Right in RS space)
   private flatBoundary: FlatBoundarySlot[] = [];
@@ -234,7 +235,7 @@ class PieceCompiler {
           continue;
         }
         if (s.target.kind === 'same_stitch') {
-          needed += 1;
+          needed += s.target.reusePrevious ? 0 : 1;
         } else {
           needed += s.count * s.consumePerStitch;
         }
@@ -602,6 +603,7 @@ class PieceCompiler {
     this.currentRoundQueue = [];
     this.lastMidRowChainIds = [];
     this.spurReturnQueue = [];
+    this.lastConsumedAnchor = null;
 
     const state = {
       rowNumber: rowAst.rowNumber,
@@ -722,7 +724,9 @@ class PieceCompiler {
     if (this.spurReturnQueue.length > 0) {
       const next = this.spurReturnQueue.shift()!;
       const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
-      return [{ targetStitchId: next.stitchId, site }];
+      const res: StitchAnchor[] = [{ targetStitchId: next.stitchId, site }];
+      this.lastConsumedAnchor = res;
+      return res;
     }
     if (this.activeProngQueues.size > 0 && subPartRef) {
       const key = this.normalizeSubPartKey(subPartRef);
@@ -730,7 +734,9 @@ class PieceCompiler {
       if (q && q.length > 0) {
         const next = q.shift()!;
         const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
-        return [{ targetStitchId: next.stitchId, site }];
+        const res: StitchAnchor[] = [{ targetStitchId: next.stitchId, site }];
+        this.lastConsumedAnchor = res;
+        return res;
       }
     }
     if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
@@ -740,7 +746,9 @@ class PieceCompiler {
         return [];
       }
       const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
-      return [{ targetStitchId: next.stitchId, site }];
+      const res: StitchAnchor[] = [{ targetStitchId: next.stitchId, site }];
+      this.lastConsumedAnchor = res;
+      return res;
     }
 
     // Flat mode
@@ -753,7 +761,9 @@ class PieceCompiler {
     const clampedIdx = Math.max(0, Math.min(this.flatBoundary.length - 1, this.flatCursor));
     const slot = this.flatBoundary[clampedIdx];
     const site = preferredSite !== 'both_loops' ? preferredSite : slot.defaultSite;
-    return [{ targetStitchId: slot.stitchId, site }];
+    const res: StitchAnchor[] = [{ targetStitchId: slot.stitchId, site }];
+    this.lastConsumedAnchor = res;
+    return res;
   }
 
   private replaceFlatParentsWithChildren(consumedCount: number, childIds: number[]): void {
@@ -1062,6 +1072,17 @@ class PieceCompiler {
     defaultSite: AttachmentSite,
     subPartRef?: string
   ): StitchAnchor[] {
+    if (
+      target.kind === 'same_stitch' &&
+      target.reusePrevious &&
+      this.lastConsumedAnchor &&
+      this.lastConsumedAnchor.length > 0
+    ) {
+      return this.lastConsumedAnchor.map((a) => ({
+        targetStitchId: a.targetStitchId,
+        site: defaultSite !== 'both_loops' ? defaultSite : a.site,
+      }));
+    }
     if (target.kind === 'chain_space') {
       const sp = this.prevChainSpaces.shift();
       if (sp && sp.chainStitchIds.length > 0) {
@@ -1708,8 +1729,19 @@ function hydrateAssemblyConstraints(
       let childStitches: number[] = [];
       const hostTarget = asm.hostTarget;
       if (hostTarget.kind === 'stem') {
-        // Stem attachments (calyx center or leaf base) anchor their very first stitches!
-        childStitches = child.stitchIds.slice(0, Math.min(4, child.stitchIds.length));
+        // Stem attachments: center a magic-ring piece (e.g. Calyx) on all Row 1 stitches, or base stitches for a flat leaf!
+        if (
+          child.stitchIds.length > 0 &&
+          stitches[child.stitchIds[0]]?.kind === 'magic_ring' &&
+          childRows.length > 0
+        ) {
+          const r0 = childRows[0];
+          childStitches = child.stitchIds.filter(
+            (id) => id >= r0.firstStitchId && id <= r0.lastStitchId
+          );
+        } else {
+          childStitches = child.stitchIds.slice(0, Math.min(4, child.stitchIds.length));
+        }
         return {
           ...asm,
           childPiece: child.id,

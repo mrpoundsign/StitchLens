@@ -1220,6 +1220,136 @@ function seedRoundPiece(
       continue;
     }
 
+    if (rIdx > 0 && prevRingIds.length >= 3 && !isFlatJoinedMotif && !isOvalFoundation) {
+      const prevRingSet = new Set(prevRingIds);
+      const sameParentArchRuns: Array<{
+        chRun: number[];
+        beforeId: number;
+        afterId: number;
+        parentId: number;
+      }> = [];
+      let scanIdx = 0;
+      while (scanIdx < ringIds.length) {
+        const curSt = stitches[ringIds[scanIdx]];
+        if (curSt.kind !== 'ch' || curSt.anchors.length > 0) {
+          scanIdx++;
+          continue;
+        }
+        const runStart = scanIdx;
+        const chRun: number[] = [];
+        while (
+          scanIdx < ringIds.length &&
+          stitches[ringIds[scanIdx]].kind === 'ch' &&
+          stitches[ringIds[scanIdx]].anchors.length === 0
+        ) {
+          chRun.push(ringIds[scanIdx]);
+          scanIdx++;
+        }
+        if (chRun.length >= 2 && runStart > 0 && scanIdx < ringIds.length) {
+          const beforeId = ringIds[runStart - 1];
+          const afterId = ringIds[scanIdx];
+          const beforeAnchor = stitches[beforeId].anchors[0]?.targetStitchId;
+          const afterAnchor = stitches[afterId].anchors[0]?.targetStitchId;
+          if (
+            beforeAnchor !== undefined &&
+            beforeAnchor === afterAnchor &&
+            prevRingSet.has(beforeAnchor)
+          ) {
+            sameParentArchRuns.push({
+              chRun,
+              beforeId,
+              afterId,
+              parentId: beforeAnchor,
+            });
+          }
+        }
+      }
+
+      if (sameParentArchRuns.length >= 3) {
+        let prevCx = 0;
+        let prevY = 0;
+        let prevCz = 0;
+        for (const pid of prevRingIds) {
+          prevCx += pos[pid * 3];
+          prevY += pos[pid * 3 + 1];
+          prevCz += pos[pid * 3 + 2];
+        }
+        prevCx /= prevRingIds.length;
+        prevY /= prevRingIds.length;
+        prevCz /= prevRingIds.length;
+
+        const siblingsByParent = new Map<number, number[]>();
+        for (const id of ringIds) {
+          const pid = stitches[id].anchors[0]?.targetStitchId;
+          if (pid !== undefined) {
+            const list = siblingsByParent.get(pid) ?? [];
+            list.push(id);
+            siblingsByParent.set(pid, list);
+          }
+        }
+
+        for (const id of ringIds) {
+          const pid = stitches[id].anchors[0]?.targetStitchId;
+          if (pid === undefined) continue;
+          const dx = pos[pid * 3] - prevCx;
+          const dz = pos[pid * 3 + 2] - prevCz;
+          const dLen = Math.hypot(dx, dz) || 1;
+          const ux = dx / dLen;
+          const uz = dz / dLen;
+          const siblings = siblingsByParent.get(pid) ?? [id];
+          const sibIdx = siblings.indexOf(id);
+          const fanOff = (sibIdx - (siblings.length - 1) / 2) * 0.42;
+
+          pos[id * 3] = pos[pid * 3] + ux * 0.62 - uz * fanOff;
+          pos[id * 3 + 1] = prevY + avgHeight * 0.45;
+          pos[id * 3 + 2] = pos[pid * 3 + 2] + uz * 0.62 + ux * fanOff;
+        }
+
+        for (const arch of sameParentArchRuns) {
+          const { chRun, beforeId, afterId, parentId } = arch;
+          const m = chRun.length;
+          const dx = pos[parentId * 3] - prevCx;
+          const dz = pos[parentId * 3 + 2] - prevCz;
+          const dLen = Math.hypot(dx, dz) || 1;
+          const ux = dx / dLen;
+          const uz = dz / dLen;
+
+          const mx = (pos[beforeId * 3] + pos[afterId * 3]) * 0.5;
+          const mz = (pos[beforeId * 3 + 2] + pos[afterId * 3 + 2]) * 0.5;
+          let tx = pos[afterId * 3] - pos[beforeId * 3];
+          let tz = pos[afterId * 3 + 2] - pos[beforeId * 3 + 2];
+          const tLen = Math.hypot(tx, tz);
+          if (tLen > 1e-4) {
+            tx /= tLen;
+            tz /= tLen;
+          } else {
+            tx = -uz;
+            tz = ux;
+          }
+
+          for (let j = 0; j < m; j++) {
+            const cid = chRun[j];
+            const uFrac = (j + 1) / (m + 1);
+            const reach = 0.72 + Math.sin(uFrac * Math.PI) * (0.48 * m);
+            const tanShift = (j / Math.max(1, m - 1) - 0.5) * 0.65;
+            pos[cid * 3] = mx + ux * reach + tx * tanShift;
+            pos[cid * 3 + 1] = prevY + avgHeight * 0.55 + Math.sin(uFrac * Math.PI) * 0.25;
+            pos[cid * 3 + 2] = mz + uz * reach + tz * tanShift;
+          }
+        }
+
+        placeRoundTurningStitches(turningIds, ringIds, stitches, pos);
+        let radSum = 0;
+        for (const id of ringIds) {
+          radSum += Math.hypot(pos[id * 3] - prevCx, pos[id * 3 + 2] - prevCz);
+        }
+        prevRadius = radSum / Math.max(1, ringIds.length);
+        currentY = prevY + avgHeight * 0.55;
+        prevRingIds = ringIds;
+        continue;
+      }
+    }
+
     const isMixedSingleRoundMotif =
       rIdx === 0 && pieceRows.length === 1 && new Set(ringIds.map((id) => stitches[id].kind)).size >= 2;
 

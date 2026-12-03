@@ -642,6 +642,14 @@ function parseTargetSuffix(
     const core = working.slice(0, inSingleMatch.index).trim();
     const leadingNum = core.match(/^(\d+)\b/);
     const isMulti = leadingNum && Number(leadingNum[1]) > 1;
+    if (!isMulti && /\b(?:same|mismo)\b/.test(whichWord)) {
+      return {
+        core,
+        target: { kind: 'same_stitch', reusePrevious: true },
+        siteOverride,
+        subPartRef,
+      };
+    }
     if (isMulti || /same|last|mismo|último|ultimo|sc|dc|pb|single|double|punto\s+bajo/.test(whichWord)) {
       return { core, target: { kind: 'same_stitch' }, siteOverride, subPartRef };
     }
