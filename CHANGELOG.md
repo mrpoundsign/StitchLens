@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-03
+
+### Fixed
+- Fixed flat-row scalloped shell, `chain_space` fan, and V-stitch seeding in `solver.ts` (`seedFlatPiece` and `buildDistanceConstraints`): arches 3+ sibling shells and `chain_space`-anchored rows directly above their parent anchors (with gentle alternating Z-ruffle), fans shared-parent V-stitch legs, caps sequential rest length adjacent to 1-chain spaces (`0.52`), and tightens `chain_space` post compliance (`0.018`) to eliminate stretched horizontal `sl st` / `dc` posts on flat rose strips.
+- Improved area-aware row wrapping in `layoutExplodedPiecesGrid` so wide flat strips sit cleanly above smaller companion pieces (such as `Calyx` and `Leaf` in Exploded View), and added regression assertions in `compilerAndPhysics.test.ts` verifying realistic strip width and tight `chain_space` post distances.
+
 ## [0.0.12] - 2026-12-03
 
 ### Added
