@@ -1,6 +1,6 @@
 {
   "name": "stitchlens",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "private": true,
   "description": "Interactive 3D Crochet Pattern Visualizer, Live Scratchpad & Stitch-Graph Debugger",
   "license": "AGPL-3.0-only",
@@ -13,7 +13,8 @@
     "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest",
-    "screenshots": "node scripts/docshots.mjs"
+    "screenshots": "node scripts/docshots.mjs",
+    "screenshots:examples": "node scripts/docshots.mjs --config scripts/example-shots.config.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",

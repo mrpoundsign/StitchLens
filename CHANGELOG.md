@@ -7,19 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-02
+
 ### Added
+- Pre-rendered 3D yarn preview thumbnails (`public/screenshots/examples/*.png`) embedded directly on all 11 CC0 & public-domain starter pattern cards on the GitHub Pages landing gallery (`index.html`), plus `npm run screenshots:examples`.
+- Color-coded `SyntaxGuideDialog` with four themed accent cards (`Pieces`, `Stitches`, `Notes`, `Colorwork`), an interactive Editor Key color legend, and live syntax-highlighted code pills matching the Pattern Editor.
 - Expandable editor workspace layouts (`Split`, `Wide`, `Focus`), editor font size controls, compact collapsible/dockable outline HUD, and automated `web-docshots` screenshot capture harness.
-- Support for multi-part prong joining (`sc in next N st on the third toe`, `on the big feather part`) with automatic sibling-prong synthesis (cloning referenced pieces such as taller center feathers) and flat webbed 3D contour shaping.
-- Support for `+`-separated same-stitch clusters (`hdc + 2 dc + trc + 2 dc + hdc in next st`), multi-stitch fan phrases (`2 hdc in next 2 st`), `repeat N st` counts, round-specific stitch anchors (`slst in the 2nd stitch of round 2`), and mid-round `chain N, turn, start in second ch from hook` leaf stems.
+- Multi-part prong joining (`sc in next N st on the third toe`, `on the big feather part`) with automatic sibling-prong synthesis (cloning referenced pieces such as taller center feathers) and flat webbed 3D contour shaping.
+- Support for `+`-separated same-stitch clusters (`hdc + 2 dc + trc + 2 dc + hdc in next st`), multi-stitch fan phrases (`2 hdc in next 2 st`), `repeat N st` counts, round-specific stitch anchors (`slst in the 2nd stitch of round 2`), mid-round `chain N, turn, start in second ch from hook` leaf stems, `into`/`sl st` target phrasing (`Sl st into 2nd Ch from hook`, `sl st into next sl st`), `sl st into the first sc` joins, multi-line chain-spur round continuations (5-point stars), and trailing `in a magic ring` targets on mixed-height 1-round motifs (hearts).
 - Automatic cylindrical 3D tube wrapping and gathered-crown shaping for flat-worked panels with edge-joining instructions (`Join the edges: ... first and last rows together` and `close the top` / `pull the yarn to close the hole`).
-- Support for mid-round chain spurs (`ch N, start in second ch from hook, sc in next M st, slst in the Nth stitch of the last round`), typed skip targets (`skip slst`), and automatic stripping of inline parenthetical commentary notes (restoring missing clause separators while preserving repeat groups).
+- Support for mid-round chain spurs (`ch N, start in second ch from hook, sc in next M st, slst in the Nth stitch of the last round`), typed skip targets (`skip slst`), and automatic stripping of inline parenthetical commentary notes (including notes before inline colons like `(photo 3-4): sc 6`).
 - Support for natural-language web-pattern phrasing: `start N sc in a magic ring`, `sc in all N st`, `1 sc in all/next N st`, `inc N times`, `(sc in next 2 st, dec) repeat 2 times`, `repeat this N times`, and inline descriptive prefixes before a colon (e.g., `going through both layers: sc in next 3 st`).
 - Support for standalone natural yarn color lines (`Use dark pink yarn`, `Use pink yarn`, `Switch to brown yarn`, `Start with green yarn and crochet a chain`, `Change to blue yarn (photo 3-4)`) with shade-qualified color resolution, strict `isYarnColorPhrase` filtering, trailing parenthetical note stripping, and syntax highlighting.
 - Classification of safety-eye placement lines (`Attach the eyes by putting the safety eyes...`) as `embroider` timeline milestones.
-- Updated in-app Pattern Syntax & Shorthand Guide (`SyntaxGuideDialog`) with web-pattern phrasing, repeat syntax, `+`-clusters, multi-prong joins, cutout spurs, tube seams, and natural yarn color examples.
 - Extracted pure Three.js `viewportGeometry` builders with dedicated unit tests.
 
 ### Fixed
+- Fixed multi-line chain-spur star geometry (preventing Point 1 from colliding with Point 2 and keeping flat joined star points coplanar in XZ with radial tips) and kept 1-round mixed-height magic-ring motifs (`Mini heart`) flat in XZ with lobe radius modulation.
 - Removed skipped parent stitches from `flatBoundary` during flat-row `skip` ops (`ch 9, skip next 9 st`), interpolated mid-row chain bridges across skipped columns, alternated flat `BLO`/`FLO`/post ribbing relief without monotonic Z drift, and relaxed flat turning-chain rest lengths.
 - Added flat botanical/lace motif seeding (preventing mixed-height leaves from rolling into cones), separated `currentRoundQueue` from `spiralQueue` to prevent corkscrew self-anchors on multi-part join rounds, and folded empty 0-row container headers onto the following piece.
 - Added shaped-contour and mid-round chain-spur 3D seeding with Taubin anti-zigzag smoothing, natural pre-spur spiral stitch lean, on-axis wing alignment, and realistic spur turning-chain / anchor slip-stitch rest lengths so winged and bilaterally shaped amigurumi render with plump domes, level symmetric wings, and clean tension.

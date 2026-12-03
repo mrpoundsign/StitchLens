@@ -23,6 +23,7 @@ if (!fs.existsSync(runner)) {
 const args = process.argv.slice(2);
 const forceBuild = args.includes('--build');
 const passArgs = args.filter((a) => a !== '--build');
+const hasConfigFlag = passArgs.some((a) => a === '--config' || a.startsWith('--config='));
 
 if (forceBuild || !fs.existsSync(path.resolve('dist/app/index.html'))) {
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -35,9 +36,8 @@ if (forceBuild || !fs.existsSync(path.resolve('dist/app/index.html'))) {
   }
 }
 
-const run = spawnSync(
-  process.execPath,
-  [runner, '--config', 'scripts/docshots.config.mjs', ...passArgs],
-  { stdio: 'inherit' }
-);
+const configArgs = hasConfigFlag ? [] : ['--config', 'scripts/docshots.config.mjs'];
+const run = spawnSync(process.execPath, [runner, ...configArgs, ...passArgs], {
+  stdio: 'inherit',
+});
 process.exit(run.status ?? 1);

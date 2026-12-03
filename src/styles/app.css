@@ -1805,6 +1805,30 @@
     font-size: 0.92rem;
   }
 
+  .example-thumb-link {
+    display: block;
+    overflow: hidden;
+    border-radius: 0.45rem;
+    border: 1px solid var(--border-ui);
+    margin-block-end: 0.55rem;
+    background-color: #0b1120;
+  }
+
+  .example-thumb {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    transition: transform 180ms ease;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .example-thumb-link:hover .example-thumb {
+      transform: scale(1.03);
+    }
+  }
+
   .example-meta {
     display: flex;
     flex-wrap: wrap;
