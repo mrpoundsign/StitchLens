@@ -5,7 +5,7 @@ import {
   detectPatternDialect,
   transcribePatternDialect,
 } from '../parser/transcribeDialect';
-import { solveStitchGeometry } from '../physics/solver';
+import { hasPatternAttachments, solveStitchGeometry } from '../physics/solver';
 import { EXAMPLE_PATTERNS } from '../../examples/catalog';
 import { computeGraphFingerprint } from '../../ui/App';
 import { highlightPatternLine } from '../../ui/syntaxHighlight';
@@ -1835,6 +1835,158 @@ Fasten off.`;
     expect(highlightPatternLine('Ear Flap (make 2).', 15)).toBeTruthy();
     expect(highlightPatternLine('With MC, ch 2.', 1)).toBeTruthy();
     expect(highlightPatternLine('5th rnd: *1 sc in next sc. Rep from * around. 18 sc.', 6)).toBeTruthy();
+  });
+
+  it('detects attachments accurately and lays out pieces separately and unrolled in Exploded View', async () => {
+    const dragonEx = EXAMPLE_PATTERNS.find((e) => e.id === 'starlight_dragon_plushie')!;
+    const capyEx = EXAMPLE_PATTERNS.find((e) => e.id === 'capy_head_muzzle')!;
+    const roseEx = EXAMPLE_PATTERNS.find((e) => e.id === 'rolled_rose_bouquet')!;
+    const sphereEx = EXAMPLE_PATTERNS.find((e) => e.id === 'amigurumi_sphere')!;
+    const shieldEx = EXAMPLE_PATTERNS.find((e) => e.id === 'shield_and_sword')!;
+    const swatchEx = EXAMPLE_PATTERNS.find((e) => e.id === 'flat_swatch_sampler')!;
+
+    const dragonComp = compilePattern(dragonEx.patternText, { dialect: dragonEx.dialect });
+    const capyComp = compilePattern(capyEx.patternText, { dialect: capyEx.dialect });
+    const roseComp = compilePattern(roseEx.patternText, { dialect: roseEx.dialect });
+    const sphereComp = compilePattern(sphereEx.patternText, { dialect: sphereEx.dialect });
+    const shieldComp = compilePattern(shieldEx.patternText, { dialect: shieldEx.dialect });
+    const swatchComp = compilePattern(swatchEx.patternText, { dialect: swatchEx.dialect });
+    const seamComp = compilePattern(`
+Panel A:
+Row 1: ch 5
+Row 2: 4 sc
+
+Panel B:
+Row 1: ch 5
+Row 2: 4 sc
+
+@seam panel_a 0..3 -> panel_b 0..3
+`);
+    const beanieComp = compilePattern(`
+Ribbed Beanie:
+CH 20
+Row 1: Start in fourth ch from hook, dc in next 17 st, turn (17)
+Row 2-10: ch 3, BLO dc in next 17 st, turn (17)
+Join the edges: 17 slst inserting your hook in the back loop of the last row and in the stitch of the starting chain to crochet the first and last rows together.
+Close the top of the crown and pull the yarn to close the hole.
+`);
+
+    expect(hasPatternAttachments(dragonComp)).toBe(true);
+    expect(hasPatternAttachments(capyComp)).toBe(true);
+    expect(hasPatternAttachments(roseComp)).toBe(true);
+    expect(hasPatternAttachments(seamComp)).toBe(true);
+    expect(hasPatternAttachments(beanieComp)).toBe(true);
+    expect(hasPatternAttachments(sphereComp)).toBe(false);
+    expect(hasPatternAttachments(shieldComp)).toBe(false);
+    expect(hasPatternAttachments(swatchComp)).toBe(false);
+
+    // Helper for per-piece 3D bounding boxes
+    const getPieceBox = (stitchIds: number[], pos: Float32Array) => {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const id of stitchIds) {
+        const x = pos[id * 3];
+        const y = pos[id * 3 + 1];
+        const z = pos[id * 3 + 2];
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      return { minX, maxX, minY, maxY, minZ, maxZ };
+    };
+
+    // 1. Dragon plushie exploded layout: 9 separate pieces, finite coords, pairwise disjoint XZ boxes, minY near 0
+    const dragonAssembled = solveStitchGeometry(dragonComp, { explodedView: false });
+    const dragonExploded = solveStitchGeometry(dragonComp, { explodedView: true });
+    for (let i = 0; i < dragonExploded.positions.length; i++) {
+      expect(Number.isFinite(dragonExploded.positions[i])).toBe(true);
+    }
+    const dragonBoxes = dragonComp.pieces.map((p) =>
+      getPieceBox(p.stitchIds, dragonExploded.positions)
+    );
+    for (const box of dragonBoxes) {
+      expect(Math.abs(box.minY)).toBeLessThan(0.5);
+    }
+    for (let i = 0; i < dragonBoxes.length; i++) {
+      for (let j = i + 1; j < dragonBoxes.length; j++) {
+        const a = dragonBoxes[i];
+        const b = dragonBoxes[j];
+        const gapX = Math.max(a.minX - b.maxX, b.minX - a.maxX);
+        const gapZ = Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ);
+        expect(Math.max(gapX, gapZ)).toBeGreaterThanOrEqual(3.5);
+      }
+    }
+
+    const bodyIdx = dragonComp.pieces.findIndex((p) => p.id === 'body');
+    const snoutIdx = dragonComp.pieces.findIndex((p) => p.id === 'snout');
+    const wingIdx = dragonComp.pieces.findIndex((p) => p.id === 'left_wing');
+    const centerOf = (box: ReturnType<typeof getPieceBox>) => [
+      (box.minX + box.maxX) * 0.5,
+      (box.minY + box.maxY) * 0.5,
+      (box.minZ + box.maxZ) * 0.5,
+    ];
+    const dist3 = (a: number[], b: number[]) =>
+      Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const assembledBodyBox = getPieceBox(
+      dragonComp.pieces[bodyIdx].stitchIds,
+      dragonAssembled.positions
+    );
+    const assembledSnoutBox = getPieceBox(
+      dragonComp.pieces[snoutIdx].stitchIds,
+      dragonAssembled.positions
+    );
+    const assembledWingBox = getPieceBox(
+      dragonComp.pieces[wingIdx].stitchIds,
+      dragonAssembled.positions
+    );
+    expect(dist3(centerOf(dragonBoxes[bodyIdx]), centerOf(dragonBoxes[snoutIdx]))).toBeGreaterThan(
+      dist3(centerOf(assembledBodyBox), centerOf(assembledSnoutBox)) + 2
+    );
+    expect(dist3(centerOf(dragonBoxes[bodyIdx]), centerOf(dragonBoxes[wingIdx]))).toBeGreaterThan(
+      dist3(centerOf(assembledBodyBox), centerOf(assembledWingBox)) + 2
+    );
+
+    // 2. Rolled Rose Bouquet exploded layout: Rose Strip uncoiled (spanX > 20 vs < 10 assembled) & disjoint pieces
+    const roseAssembled = solveStitchGeometry(roseComp, { explodedView: false });
+    const roseExploded = solveStitchGeometry(roseComp, { explodedView: true });
+    const stripPiece = roseComp.pieces.find((p) => p.id === 'rose_strip')!;
+    const stripBoxAssembled = getPieceBox(stripPiece.stitchIds, roseAssembled.positions);
+    const stripBoxExploded = getPieceBox(stripPiece.stitchIds, roseExploded.positions);
+    expect(stripBoxAssembled.maxX - stripBoxAssembled.minX).toBeLessThan(10);
+    expect(stripBoxExploded.maxX - stripBoxExploded.minX).toBeGreaterThan(20);
+    const roseBoxes = roseComp.pieces.map((p) => getPieceBox(p.stitchIds, roseExploded.positions));
+    for (let i = 0; i < roseBoxes.length; i++) {
+      for (let j = i + 1; j < roseBoxes.length; j++) {
+        const a = roseBoxes[i];
+        const b = roseBoxes[j];
+        const gapX = Math.max(a.minX - b.maxX, b.minX - a.maxX);
+        const gapZ = Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ);
+        expect(Math.max(gapX, gapZ)).toBeGreaterThanOrEqual(3.5);
+      }
+    }
+
+    // 3. Tube-seam ribbed beanie unrolls into a flat panel when exploded
+    const beanieAssembled = solveStitchGeometry(beanieComp, { explodedView: false });
+    const beanieExploded = solveStitchGeometry(beanieComp, { explodedView: true });
+    const beanieBoxAssembled = getPieceBox(beanieComp.pieces[0].stitchIds, beanieAssembled.positions);
+    const beanieBoxExploded = getPieceBox(beanieComp.pieces[0].stitchIds, beanieExploded.positions);
+    expect(beanieBoxAssembled.maxZ - beanieBoxAssembled.minZ).toBeGreaterThan(4);
+    expect(beanieBoxExploded.maxZ - beanieBoxExploded.minZ).toBeLessThan(1.8);
+
+    // 4. Graph fingerprint & share codec preserve explodedView
+    expect(computeGraphFingerprint(dragonComp, null, false)).not.toBe(
+      computeGraphFingerprint(dragonComp, null, true)
+    );
+    const hash = await encodeShareHash({ p: 'Head:\nRnd 1: 6 sc in MR (6)', e: 1 });
+    const decoded = await decodeShareHash(hash);
+    expect(decoded?.e).toBe(1);
   });
 });
 

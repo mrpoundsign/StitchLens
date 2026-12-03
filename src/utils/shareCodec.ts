@@ -6,6 +6,7 @@ export interface SharedAppState {
   d?: CrochetDialect; // dialect
   m?: 'yarn' | 'diagram'; // render mode
   h?: 'R' | 'L'; // handedness
+  e?: 1; // exploded view
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {

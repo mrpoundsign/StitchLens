@@ -207,7 +207,8 @@ export class CrochetViewport {
       prev.showGhostFuture !== next.showGhostFuture ||
       prev.currentStep !== next.currentStep ||
       prev.isDarkTheme !== next.isDarkTheme ||
-      (prev.showPieceLabels ?? true) !== (next.showPieceLabels ?? true);
+      (prev.showPieceLabels ?? true) !== (next.showPieceLabels ?? true) ||
+      (prev.explodedView ?? false) !== (next.explodedView ?? false);
 
     if (needsFullRebuild && this.currentPattern && this.currentGeometry) {
       this.rebuildScene();
@@ -240,6 +241,11 @@ export class CrochetViewport {
     const dist = maxDim * 1.9;
     const framedTarget = new THREE.Vector3(center.x, center.y + size.y * 0.04, center.z);
 
+    this.controls.maxDistance = Math.max(120, dist * 2.5);
+    if (dist * 6 > this.camera.far) {
+      this.camera.far = dist * 6;
+      this.camera.updateProjectionMatrix();
+    }
     this.controls.target.copy(framedTarget);
     this.desiredCameraTarget = null;
     this.camera.position.set(
@@ -442,8 +448,8 @@ export class CrochetViewport {
     const geom = this.currentGeometry;
     if (!pattern || !geom || pattern.stitches.length === 0) return;
 
-    // 1. Render any floral wire stems (unless soloing an unrelated piece)
-    if (!this.settings.soloPieceId) {
+    // 1. Render any floral wire stems (unless soloing an unrelated piece or viewing exploded layout)
+    if (!this.settings.soloPieceId && !this.settings.explodedView) {
       for (const stem of pattern.stems) {
         if (stem.points.length < 2) continue;
         const mirrorSign = this.settings.leftHanded ? -1 : 1;

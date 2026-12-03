@@ -21,6 +21,7 @@ export interface ViewportSettings {
   autoFollowHook: boolean;
   isDarkTheme: boolean;
   showPieceLabels?: boolean;
+  explodedView?: boolean;
 }
 
 export const STITCH_TYPE_COLORS: Record<StitchKind, string> = {

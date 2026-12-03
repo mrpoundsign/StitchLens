@@ -5,6 +5,7 @@ export interface SimWorkerRequest {
   requestId: number;
   pattern: CompiledPattern;
   stuffingOverride: boolean | null;
+  explodedView?: boolean;
 }
 
 export interface SimWorkerResponse {
@@ -13,10 +14,11 @@ export interface SimWorkerResponse {
 }
 
 self.onmessage = (event: MessageEvent<SimWorkerRequest>) => {
-  const { requestId, pattern, stuffingOverride } = event.data;
+  const { requestId, pattern, stuffingOverride, explodedView } = event.data;
   const geometry = solveStitchGeometry(pattern, {
     iterations: 30,
     stuffingOverride,
+    explodedView: Boolean(explodedView),
   });
 
   const response: SimWorkerResponse = {

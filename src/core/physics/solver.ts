@@ -20,6 +20,19 @@ interface DistanceConstraint {
 export interface SolveOptions {
   iterations?: number;
   stuffingOverride?: boolean | null;
+  explodedView?: boolean;
+}
+
+/**
+ * Returns true if the compiled pattern contains any multi-piece or edge attachments
+ * (`@attach`, `@glue`, `@seam`, `@coil`, floral `@stem`s, or `tubeSeam` cylindrical joins).
+ */
+export function hasPatternAttachments(pattern: CompiledPattern): boolean {
+  return (
+    pattern.assemblies.length > 0 ||
+    pattern.stems.length > 0 ||
+    pattern.pieces.some((p) => Boolean(p.tubeSeam))
+  );
 }
 
 function evalPolyline(points: [number, number, number][], t: number): {
@@ -85,7 +98,11 @@ function rotateEuler(
  * Constructively seeds 3D coordinates piece-by-piece and row-by-row
  * before XPBD constraint relaxation refines local stitch spacing, curvature, and buckling.
  */
-function seedInitialPositions(pattern: CompiledPattern, pos: Float32Array): void {
+function seedInitialPositions(
+  pattern: CompiledPattern,
+  pos: Float32Array,
+  explodedView = false
+): void {
   const { stitches, rows, pieces } = pattern;
 
   for (const piece of pieces) {
@@ -97,7 +114,7 @@ function seedInitialPositions(pattern: CompiledPattern, pos: Float32Array): void
       pieceRows.some((r) => r.workMode !== 'flat_rows');
 
     if (piece.workMode === 'flat_rows' && !startsInRound) {
-      seedFlatPiece(piece, pieceRows, stitches, pos);
+      seedFlatPiece(piece, pieceRows, stitches, pos, explodedView);
     } else {
       seedRoundPiece(piece, pieceRows, stitches, pos);
     }
@@ -108,7 +125,8 @@ function seedFlatPiece(
   piece: PieceSummary,
   pieceRows: CompiledPattern['rows'],
   stitches: StitchNode[],
-  pos: Float32Array
+  pos: Float32Array,
+  explodedView = false
 ): void {
   // Check if piece has short rows (some internal rows much narrower than parent row)
   let currentY = 0;
@@ -353,7 +371,7 @@ function seedFlatPiece(
   }
 
   // Wrap flat panel into a 3D cylindrical tube around the Y axis when an edge-join seam is present (e.g. ribbed beanie hat)
-  if (piece.tubeSeam && piece.stitchIds.length >= 6) {
+  if (piece.tubeSeam && !explodedView && piece.stitchIds.length >= 6) {
     let minU = Infinity;
     let maxU = -Infinity;
     let minV = Infinity;
@@ -2146,7 +2164,11 @@ function patternChainSpacesInRow(ringIds: number[], stitches: StitchNode[]): num
   return [...ids];
 }
 
-function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): DistanceConstraint[] {
+function buildDistanceConstraints(
+  pattern: CompiledPattern,
+  pos: Float32Array,
+  explodedView = false
+): DistanceConstraint[] {
   const { stitches, pieces, rows } = pattern;
   const constraints: DistanceConstraint[] = [];
   const flatOrHyperbolicPieces = new Set<string>();
@@ -2156,14 +2178,15 @@ function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): 
     const pieceRows = rows.filter((r) => r.pieceId === p.id);
     const isFlatJoined = isFlatBotanicalOrLaceMotif(p, stitches, pieceRows);
     const hasDecreases = p.stitchIds.some((id) => stitches[id].anchors.length > 1);
+    const activeTubeSeam = Boolean(p.tubeSeam) && !explodedView;
     if (
       isFlatJoined ||
-      Boolean(p.tubeSeam) ||
+      activeTubeSeam ||
       (!p.stuffed && !hasDecreases && p.workMode !== 'flat_rows')
     ) {
       flatOrHyperbolicPieces.add(p.id);
     }
-    if (p.tubeSeam?.cinchTop && p.stitchIds.length > 0) {
+    if (activeTubeSeam && p.tubeSeam?.cinchTop && p.stitchIds.length > 0) {
       let minY = Infinity;
       let maxY = -Infinity;
       for (const id of p.stitchIds) {
@@ -2266,7 +2289,7 @@ function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): 
 
   // 2.5 Tube-seam edge join: stitch together the usable foundation chain and the last active row of cylindrical flat pieces
   for (const piece of pieces) {
-    if (!piece.tubeSeam) continue;
+    if (!piece.tubeSeam || explodedView) continue;
     const pRows = rows.filter((r) => r.pieceId === piece.id && !r.isBorder);
     if (pRows.length < 2) continue;
 
@@ -2483,13 +2506,93 @@ function applyShortRangeRepulsion(
 }
 
 /**
+ * Lays out all non-empty pieces separately in a centered XZ grid with Y bottoms aligned to 0.
+ */
+function layoutExplodedPiecesGrid(pieces: PieceSummary[], pos: Float32Array): void {
+  const nonEmpty = pieces.filter((p) => p.stitchIds.length > 0);
+  if (nonEmpty.length === 0) return;
+
+  const boxes = nonEmpty.map((piece) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const id of piece.stitchIds) {
+      const x = pos[id * 3];
+      const y = pos[id * 3 + 1];
+      const z = pos[id * 3 + 2];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    return {
+      piece,
+      minY,
+      width: Math.max(1.5, maxX - minX),
+      depth: Math.max(1.5, maxZ - minZ),
+      cx: (minX + maxX) * 0.5,
+      cz: (minZ + maxZ) * 0.5,
+    };
+  });
+
+  const count = boxes.length;
+  const cols = count <= 3 ? count : Math.min(4, Math.ceil(Math.sqrt(count)));
+  const gapX = 4.0;
+  const gapZ = 4.5;
+
+  const gridRows: typeof boxes[] = [];
+  for (let i = 0; i < count; i += cols) {
+    gridRows.push(boxes.slice(i, i + cols));
+  }
+
+  const rowMetrics = gridRows.map((row) => ({
+    row,
+    rowWidth:
+      row.reduce((sum, item) => sum + item.width, 0) + gapX * Math.max(0, row.length - 1),
+    rowDepth: Math.max(...row.map((item) => item.depth)),
+  }));
+
+  const totalDepth =
+    rowMetrics.reduce((sum, r) => sum + r.rowDepth, 0) + gapZ * Math.max(0, rowMetrics.length - 1);
+
+  let zCursor = -totalDepth * 0.5;
+  for (const { row, rowWidth, rowDepth } of rowMetrics) {
+    const targetZ = zCursor + rowDepth * 0.5;
+    let xCursor = -rowWidth * 0.5;
+    for (const item of row) {
+      const targetX = xCursor + item.width * 0.5;
+      const dx = targetX - item.cx;
+      const dy = -item.minY;
+      const dz = targetZ - item.cz;
+      for (const id of item.piece.stitchIds) {
+        pos[id * 3] += dx;
+        pos[id * 3 + 1] += dy;
+        pos[id * 3 + 2] += dz;
+      }
+      xCursor += item.width + gapX;
+    }
+    zCursor += rowDepth + gapZ;
+  }
+}
+
+/**
  * Applies `@coil`, `@seam`, and `@attach` / `@glue` assembly transforms and constraints!
  */
 function applyAssemblyTransforms(
   pattern: CompiledPattern,
   pos: Float32Array,
-  pinned: Uint8Array
+  pinned: Uint8Array,
+  explodedView = false
 ): DistanceConstraint[] {
+  if (explodedView) {
+    layoutExplodedPiecesGrid(pattern.pieces, pos);
+    return [];
+  }
   const extraConstraints: DistanceConstraint[] = [];
   const { pieces, stitches, rows, assemblies, stems } = pattern;
   const handledPieceOffsets = new Set<string>();
@@ -2788,6 +2891,7 @@ export function solveStitchGeometry(
   pattern: CompiledPattern,
   options: SolveOptions = {}
 ): SolvedGeometry {
+  const explodedView = Boolean(options.explodedView);
   const n = pattern.stitches.length;
   const positions = new Float32Array(n * 3);
   const tangents = new Float32Array(n * 3);
@@ -2807,10 +2911,10 @@ export function solveStitchGeometry(
   }
 
   // Step 1: Constructive row-by-row geometric seeding
-  seedInitialPositions(pattern, positions);
+  seedInitialPositions(pattern, positions, explodedView);
 
   // Step 2: Build base XPBD constraints & run local per-piece pre-relaxation
-  const baseConstraints = buildDistanceConstraints(pattern, positions);
+  const baseConstraints = buildDistanceConstraints(pattern, positions, explodedView);
   const iterations = options.iterations ?? 28;
   const dtSub = 1 / 60;
 
@@ -2833,7 +2937,7 @@ export function solveStitchGeometry(
   }
 
   // Step 3: Apply multi-piece / `@coil` / `@glue` / `@attach` / `@seam` assembly transforms
-  const assemblyConstraints = applyAssemblyTransforms(pattern, positions, pinned);
+  const assemblyConstraints = applyAssemblyTransforms(pattern, positions, pinned, explodedView);
   const allConstraints =
     assemblyConstraints.length > 0
       ? [...baseConstraints, ...assemblyConstraints]

@@ -11,7 +11,7 @@ import {
   DIALECT_LABELS,
   transcribePatternDialect,
 } from '../core/parser/transcribeDialect';
-import { solveStitchGeometry } from '../core/physics/solver';
+import { hasPatternAttachments, solveStitchGeometry } from '../core/physics/solver';
 import { EXAMPLE_PATTERNS, ExamplePattern } from '../examples/catalog';
 import {
   ColorSchemeMode,
@@ -88,7 +88,8 @@ function detectDarkTheme(): boolean {
  */
 export function computeGraphFingerprint(
   pattern: CompiledPattern,
-  stuffingOverride: boolean | null
+  stuffingOverride: boolean | null,
+  explodedView = false
 ): string {
   let h = 2166136261;
   const mix = (val: number) => {
@@ -102,6 +103,7 @@ export function computeGraphFingerprint(
   };
 
   mix(stuffingOverride === null ? 0 : stuffingOverride ? 1 : 2);
+  mix(explodedView ? 1 : 0);
   mix(pattern.stitches.length);
   for (let i = 0; i < pattern.stitches.length; i++) {
     const st = pattern.stitches[i];
@@ -148,6 +150,7 @@ export function App() {
   const [showGhostFuture, setShowGhostFuture] = useState<boolean>(true);
   const [autoFollowHook, setAutoFollowHook] = useState<boolean>(false);
   const [stuffingOverride, setStuffingOverride] = useState<boolean | null>(null);
+  const [explodedView, setExplodedView] = useState<boolean>(false);
   const [soloPieceId, setSoloPieceId] = useState<string | null>(null);
 
   const [currentStep, setCurrentStep] = useState<number>(999999);
@@ -279,6 +282,7 @@ export function App() {
       setDebouncedPatternText(nextActive.patternText);
       setIsPlaying(false);
       setSoloPieceId(null);
+      setExplodedView(false);
       setPinningPieceId(null);
       setHoveredDiagLine(null);
       setHoveredLinkLine(null);
@@ -331,6 +335,7 @@ export function App() {
         });
         if (decoded.m) setViewMode(decoded.m);
         if (decoded.h === 'L') setLeftHanded(true);
+        if (decoded.e === 1) setExplodedView(true);
       });
     }
 
@@ -407,6 +412,9 @@ export function App() {
     [debouncedPatternText, dialect]
   );
 
+  const hasAttachments = useMemo(() => hasPatternAttachments(compiled), [compiled]);
+  const effectiveExplodedView = explodedView && hasAttachments;
+
   const onStitchClickRef = useRef<(clickedStitchId: number) => void>(() => {});
   useEffect(() => {
     onStitchClickRef.current = (clickedStitchId: number) => {
@@ -431,6 +439,10 @@ export function App() {
             return next;
           });
           setPinningPieceId(null);
+          if (explodedView) {
+            setExplodedView(false);
+            needsCameraFitRef.current = true;
+          }
           showToast(
             `Pinned ${childPiece.name} to ${hostPiece.name} (Rnd ${clickedSt.rowNumber}, Stitch ${stNum})!`
           );
@@ -511,6 +523,7 @@ export function App() {
         autoFollowHook,
         isDarkTheme,
         showPieceLabels: workspacePrefs.showPieceLabels,
+        explodedView: effectiveExplodedView,
       },
       (clickedStitchId) => {
         onStitchClickRef.current(clickedStitchId);
@@ -534,11 +547,15 @@ export function App() {
     geometry: SolvedGeometry;
   }>(() => ({
     pattern: compiled,
-    geometry: solveStitchGeometry(compiled, { iterations: 28, stuffingOverride }),
+    geometry: solveStitchGeometry(compiled, {
+      iterations: 28,
+      stuffingOverride,
+      explodedView: effectiveExplodedView,
+    }),
   }));
   const pendingCompiledRef = useRef<CompiledPattern>(compiled);
   const lastSolvedFingerprintRef = useRef<string>(
-    computeGraphFingerprint(compiled, stuffingOverride)
+    computeGraphFingerprint(compiled, stuffingOverride, effectiveExplodedView)
   );
 
   useEffect(() => {
@@ -564,9 +581,13 @@ export function App() {
     }
   }, []);
 
-  // Re-solve 3D geometry only when the compiled 3D stitch topology or stuffing setting actually changes!
+  // Re-solve 3D geometry only when the compiled 3D stitch topology, stuffing, or exploded view setting actually changes!
   useEffect(() => {
-    const nextFingerprint = computeGraphFingerprint(compiled, stuffingOverride);
+    const nextFingerprint = computeGraphFingerprint(
+      compiled,
+      stuffingOverride,
+      effectiveExplodedView
+    );
     if (nextFingerprint === lastSolvedFingerprintRef.current) {
       return;
     }
@@ -579,15 +600,20 @@ export function App() {
         requestId: reqId,
         pattern: compiled,
         stuffingOverride,
+        explodedView: effectiveExplodedView,
       };
       workerRef.current.postMessage(payload);
     } else {
       setSolvedState({
         pattern: compiled,
-        geometry: solveStitchGeometry(compiled, { iterations: 28, stuffingOverride }),
+        geometry: solveStitchGeometry(compiled, {
+          iterations: 28,
+          stuffingOverride,
+          explodedView: effectiveExplodedView,
+        }),
       });
     }
-  }, [compiled, stuffingOverride]);
+  }, [compiled, stuffingOverride, effectiveExplodedView]);
 
   const prevStitchCountRef = useRef<number>(compiled.stitches.length);
   const prevPieceIdsRef = useRef<Set<string>>(
@@ -629,6 +655,7 @@ export function App() {
         autoFollowHook,
         isDarkTheme,
         showPieceLabels: workspacePrefs.showPieceLabels,
+        explodedView: effectiveExplodedView,
       },
       shouldFit
     );
@@ -646,6 +673,7 @@ export function App() {
       autoFollowHook,
       isDarkTheme,
       showPieceLabels: workspacePrefs.showPieceLabels,
+      explodedView: effectiveExplodedView,
     });
   }, [
     viewMode,
@@ -657,6 +685,7 @@ export function App() {
     autoFollowHook,
     isDarkTheme,
     workspacePrefs.showPieceLabels,
+    effectiveExplodedView,
   ]);
 
   // Step-by-step Play timer
@@ -914,6 +943,16 @@ export function App() {
     setIsDarkTheme(targetDark);
   };
 
+  const handleToggleExplodedView = () => {
+    const next = !effectiveExplodedView;
+    setExplodedView(next);
+    if (next && soloPieceId !== null) {
+      setSoloPieceId(null);
+      setCurrentStep(999999);
+    }
+    needsCameraFitRef.current = true;
+  };
+
   const handleShareLink = async () => {
     const hash = await encodeShareHash({
       p: patternText,
@@ -921,6 +960,7 @@ export function App() {
       d: dialect !== 'US' ? dialect : undefined,
       m: viewMode !== 'yarn' ? viewMode : undefined,
       h: leftHanded ? 'L' : undefined,
+      e: effectiveExplodedView ? 1 : undefined,
     });
     const fullUrl = `${window.location.origin}${window.location.pathname}${window.location.search}${hash}`;
     history.replaceState(null, '', hash);
@@ -2241,6 +2281,38 @@ export function App() {
                   )}
                 </>
               )}
+
+              {hasAttachments && (
+                <button
+                  type="button"
+                  className={`btn btn-toolbar-compact ${effectiveExplodedView ? 'btn-active' : ''}`}
+                  aria-pressed={effectiveExplodedView}
+                  title={
+                    effectiveExplodedView
+                      ? 'Show assembled pattern with attachments'
+                      : 'Exploded view: lay out attached pieces separately'
+                  }
+                  onClick={handleToggleExplodedView}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="2" y="2" width="4.5" height="4.5" rx="1" />
+                    <rect x="9.5" y="2" width="4.5" height="4.5" rx="1" />
+                    <rect x="2" y="9.5" width="4.5" height="4.5" rx="1" />
+                    <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" />
+                  </svg>
+                  <span>Exploded</span>
+                </button>
+              )}
             </div>
 
             {/* Render & Color Controls */}
@@ -2340,6 +2412,16 @@ export function App() {
                     {workspacePrefs.showPieceLabels ? 'On' : 'Off'}
                   </span>
                 </button>
+                {hasAttachments && (
+                  <button
+                    type="button"
+                    className="popover-item"
+                    onClick={handleToggleExplodedView}
+                  >
+                    <span>Exploded View</span>
+                    <span className="meta-pill">{effectiveExplodedView ? 'On' : 'Off'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="popover-item mobile-only-flex"
