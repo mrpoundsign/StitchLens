@@ -135,6 +135,7 @@ class PieceCompiler {
       stuffed: inferredStuffed,
       closedBottom: this.closedBottom,
       multiProngCount: this.multiProngCount >= 2 ? this.multiProngCount : undefined,
+      tubeSeam: this.piece.tubeSeam,
       stitchIds,
       defaultOffset,
       defaultRotation,
@@ -863,7 +864,7 @@ class PieceCompiler {
               }
             }
           } else {
-            this.flatCursor += this.flatDir * stmt.count;
+            this.replaceFlatParentsWithChildren(stmt.count, []);
           }
           break;
         }

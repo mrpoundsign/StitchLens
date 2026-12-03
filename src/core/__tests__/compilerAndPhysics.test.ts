@@ -1398,6 +1398,81 @@ Rnd 3: slst in next st, chain 3, turn, start in second chain from hook, slst in 
     expect(leafMaxY - leafMinY).toBeLessThan(1.5);
     expect(leafMaxX - leafMinX).toBeGreaterThan(4);
   });
+
+  it('compiles flat BLO ribbed strips with skipped-stitch chain cutouts and cylindrical tube seams', () => {
+    const syntheticBeanie = `
+Ribbed Beanie:
+Start with green yarn and crochet a chain
+CH 20
+Row 1: Start in fourth ch from hook, dc in next 17 st, turn (17)
+Change to blue yarn (photo 1-2)
+Row 2-5: ch 3, BLO dc in next 17 st, turn (17)
+Row 6: ch 3, BLO dc in next 2 st, ch 9, skip next 9 st, BLO dc in next 6 st, turn (17)
+Row 7-17: ch 3, BLO dc in next 17 st, turn (17)
+Row 18: ch 3, BLO dc in next 2 st, ch 9, skip next 9 st, BLO dc in next 6 st, turn (17)
+Row 19-24: ch 3, BLO dc in next 17 st, turn (17)
+Join the edges: 17 slst inserting your hook in the back loop of the last row and in the stitch of the starting chain to crochet the first and last rows together.
+Close the top of the crown and pull the yarn to close the hole.
+`;
+
+    const compiled = compilePattern(syntheticBeanie);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.pieces.length).toBe(1);
+
+    const hat = compiled.pieces[0];
+    expect(hat.workMode).toBe('flat_rows');
+    expect(hat.tubeSeam).toEqual({ cinchTop: true });
+
+    const hatRows = compiled.rows.filter((r) => r.pieceId === hat.id);
+    // Foundation (20 ch) + 24 worked rows of 17 stitches
+    expect(hatRows.length).toBe(25);
+    for (let i = 1; i < hatRows.length; i++) {
+      expect(hatRows[i].emittedStitchCount).toBe(17);
+    }
+
+    const row1Colors = new Set(
+      compiled.stitches
+        .slice(hatRows[1].firstStitchId, hatRows[1].lastStitchId + 1)
+        .map((s) => s.colorHex)
+    );
+    const row2Colors = new Set(
+      compiled.stitches
+        .slice(hatRows[2].firstStitchId, hatRows[2].lastStitchId + 1)
+        .map((s) => s.colorHex)
+    );
+    expect([...row1Colors]).toEqual(['#22C55E']);
+    expect([...row2Colors]).toEqual(['#2563EB']);
+
+    const geom = solveStitchGeometry(compiled);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let maxStress = 0;
+    for (const sid of hat.stitchIds) {
+      const x = geom.positions[sid * 3];
+      const y = geom.positions[sid * 3 + 1];
+      const z = geom.positions[sid * 3 + 2];
+      expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)).toBe(true);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+      maxStress = Math.max(maxStress, geom.stress[sid]);
+    }
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const spanZ = maxZ - minZ;
+    expect(spanX).toBeGreaterThan(10);
+    expect(spanZ).toBeGreaterThan(10);
+    expect(Math.abs(spanX - spanZ)).toBeLessThan(2);
+    expect(spanY).toBeGreaterThan(12);
+    expect(maxStress).toBeLessThan(2.2);
+  });
 });
 
 function computeBounds(pos: Float32Array): {

@@ -106,6 +106,7 @@ export interface PieceSummary {
   stuffed: boolean;
   closedBottom: boolean;
   multiProngCount?: number;
+  tubeSeam?: { cinchTop?: boolean; crownAtStartX?: boolean };
   stitchIds: number[];
   defaultOffset: [number, number, number];
   defaultRotation: [number, number, number];

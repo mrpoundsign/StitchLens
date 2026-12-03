@@ -99,6 +99,7 @@ export interface PieceAst {
   name: string;
   initialColorHex?: string;
   stuffedOverride?: boolean;
+  tubeSeam?: { cinchTop?: boolean; crownAtStartX?: boolean };
   defaultOffset?: [number, number, number];
   defaultRotation?: [number, number, number];
   rows: RowAst[];

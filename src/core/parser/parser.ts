@@ -1430,6 +1430,28 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
 
   const lines = rawText.replace(/\r\n/g, '\n').split('\n');
 
+  const updatePieceTubeSeamMetadata = (piece: PieceAst | undefined, line: string): void => {
+    if (!piece) return;
+    if (
+      /\b(?:join|sew|crochet|seam|slip\s+stitch|sl\s*st)\b.*\b(?:first\s+and\s+last\s+rows?\s+together|short\s+(?:edges|ends|sides)\s+together|(?:two\s+)?edges\s+together|starting\s+chain\b.*\blast\s+row|last\s+row\b.*\bstarting\s+chain)\b/i.test(
+        line
+      )
+    ) {
+      piece.tubeSeam = {
+        ...piece.tubeSeam,
+        cinchTop: piece.tubeSeam?.cinchTop ?? false,
+      };
+    }
+    if (
+      piece.tubeSeam &&
+      /\b(?:close\s+(?:the\s+)?(?:top|hole|crown)|pull\s+(?:the\s+)?yarn(?:\s+tight)?\s+to\s+close|cinch\s+(?:the\s+)?(?:top|crown)|gather\s+(?:the\s+)?(?:top|crown))\b/i.test(
+        line
+      )
+    ) {
+      piece.tubeSeam.cinchTop = true;
+    }
+  };
+
   for (let idx = 0; idx < lines.length; idx++) {
     const lineNum = idx + 1;
     // Strip trailing inline comments ("// ..." or " # comment" that isn't a #hex color code)
@@ -1467,6 +1489,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
         });
       } else {
         const piece = pieces[pieces.length - 1];
+        updatePieceTubeSeamMetadata(piece, trimmed);
         piece.annotations.push({
           pieceId: piece.id,
           kind: milestoneKind,
@@ -1515,13 +1538,14 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     }
 
     // 4. Standalone Colour / CC: / Border: / Natural Yarn Color lines without a row number!
-    //    e.g. "Colour: Golden Brown", "Change colour to White", "Use dark pink yarn", "Use pink yarn"
-    const standaloneColorMatch = trimmed.match(
+    //    e.g. "Colour: Golden Brown", "Change colour to White", "Use dark pink yarn", "Start with green yarn and crochet a chain", "Change to blue yarn (photo 3-4)"
+    const colorCandidateLine = trimmed.replace(/\s*\([^)]*\)\s*\.?$/g, '').trim();
+    const standaloneColorMatch = colorCandidateLine.match(
       /^(?:colou?r\s*:\s*|change\s+colou?r\s+to\s+|cc\s*:\s*(?:to\s+)?)([#a-z0-9\s_-]+)$/i
     );
     const naturalColorMatch = !standaloneColorMatch
-      ? trimmed.match(
-          /^(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+([#a-z0-9\s_-]+?)(?:\s+yarn)?\.?$/i
+      ? colorCandidateLine.match(
+          /^(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+([#a-z0-9\s_-]+?)(?:\s+yarn(?:\s+(?:and|to)\s+(?:crochet|make|chain|work)\b.*)?)?\.?$/i
         )
       : null;
     const matchedColorName =
@@ -1676,6 +1700,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
       });
     } else {
       const piece = pieces[pieces.length - 1];
+      updatePieceTubeSeamMetadata(piece, trimmed);
       piece.annotations.push({
         pieceId: piece.id,
         kind: 'note',

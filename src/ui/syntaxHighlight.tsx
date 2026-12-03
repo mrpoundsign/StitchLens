@@ -41,6 +41,10 @@ function renderHighlightedClause(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+export function highlightClause(text: string): ReactNode {
+  return <>{renderHighlightedClause(text, 'clause')}</>;
+}
+
 const HIGHLIGHT_CACHE_LIMIT = 2000;
 const highlightLineCache = new Map<string, ReactNode>();
 
@@ -146,14 +150,15 @@ function computeHighlightedLine(
   }
 
   const naturalColorMatch = mainPart.match(
-    /^(\s*(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+)([#a-z0-9\s_-]+?)(\s+yarn\s*\.?\s*|\s*\.?\s*)$/i
+    /^(\s*(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+)([#a-z0-9\s_-]+?)(\s+yarn(?:\s+(?:and|to)\s+(?:crochet|make|chain|work)\b[^()]*)?|\s*)((?:\s*\([^)]*\))?\s*\.?\s*)$/i
   );
   if (naturalColorMatch && isYarnColorPhrase(naturalColorMatch[2])) {
     return (
       <>
         <span className="syn-modifier">{naturalColorMatch[1]}</span>
-        {naturalColorMatch[2]}
+        <span className="syn-stitch">{naturalColorMatch[2]}</span>
         {naturalColorMatch[3]}
+        {naturalColorMatch[4] && <span className="syn-comment">{naturalColorMatch[4]}</span>}
         {trailingComment && <span className="syn-comment">{trailingComment}</span>}
       </>
     );

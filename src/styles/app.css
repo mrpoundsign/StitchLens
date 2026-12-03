@@ -1594,6 +1594,165 @@
     overflow-y: auto;
   }
 
+  /* Color-coded Syntax Guide Sections, Legend & Code Pills */
+  .guide-intro {
+    margin-block: 0 0.75rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  .guide-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.65rem;
+    padding: 0.55rem 0.75rem;
+    margin-block-end: 0.9rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--border-ui);
+    background-color: var(--bg-subtle);
+    font-size: 0.78rem;
+  }
+
+  .guide-legend-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-inline-end: 0.15rem;
+  }
+
+  .guide-legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.12rem 0.48rem;
+    border-radius: 999px;
+    background-color: var(--bg-canvas);
+    border: 1px solid var(--border-ui);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+  }
+
+  .guide-legend-dot {
+    inline-size: 0.48rem;
+    block-size: 0.48rem;
+    border-radius: 999px;
+    background-color: currentColor;
+    flex-shrink: 0;
+  }
+
+  .guide-sections {
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .guide-section {
+    --guide-accent: var(--brand-accent);
+    border: 1px solid var(--border-ui);
+    border-inline-start: 3px solid var(--guide-accent);
+    border-radius: 0.65rem;
+    padding: 0.85rem 1rem;
+    background-color: color-mix(in oklab, var(--guide-accent) 7%, var(--bg-subtle));
+  }
+
+  .guide-section--amber {
+    --guide-accent: light-dark(#b45309, #fbbf24);
+  }
+
+  .guide-section--sky {
+    --guide-accent: var(--brand-accent);
+  }
+
+  .guide-section--violet {
+    --guide-accent: light-dark(#7e22ce, #c084fc);
+  }
+
+  .guide-section--emerald {
+    --guide-accent: var(--brand-mint);
+  }
+
+  .guide-section-header {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-block-end: 0.5rem;
+  }
+
+  .guide-section-header h3 {
+    margin: 0;
+    font-size: 0.96rem;
+    color: var(--text-primary);
+  }
+
+  .guide-step-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.45rem;
+    block-size: 1.45rem;
+    padding-inline: 0.35rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--guide-accent);
+    background-color: color-mix(in oklab, var(--guide-accent) 16%, var(--bg-surface));
+    border: 1px solid color-mix(in oklab, var(--guide-accent) 45%, var(--border-ui));
+    flex-shrink: 0;
+  }
+
+  .guide-list {
+    margin: 0;
+    padding-inline-start: 1.25rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+  }
+
+  .guide-list > li + li {
+    margin-block-start: 0.38rem;
+  }
+
+  .guide-list strong {
+    color: var(--text-primary);
+  }
+
+  .guide-sublist {
+    margin-block: 0.35rem 0;
+    padding-inline-start: 1.15rem;
+  }
+
+  .guide-sublist > li + li {
+    margin-block-start: 0.3rem;
+  }
+
+  .guide-code {
+    display: inline;
+    font-family: var(--font-mono);
+    font-size: 0.81em;
+    font-weight: 500;
+    padding: 0.08rem 0.36rem;
+    border-radius: 0.32rem;
+    background-color: var(--bg-canvas);
+    border: 1px solid var(--border-ui);
+    color: var(--text-primary);
+    box-decoration-break: clone;
+  }
+
+  @media (forced-colors: active) {
+    .guide-section {
+      background-color: Canvas;
+      border-color: CanvasText;
+      border-inline-start-color: Highlight;
+    }
+
+    .guide-step-badge,
+    .guide-legend-pill,
+    .guide-code {
+      background-color: Canvas;
+      color: CanvasText;
+      border-color: CanvasText;
+    }
+  }
+
   dialog.modal-sheet-compact {
     max-inline-size: min(26rem, calc(100vw - 2rem));
   }

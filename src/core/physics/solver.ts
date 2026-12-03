@@ -208,10 +208,12 @@ function seedFlatPiece(
       continue;
     }
 
-    // Compute average stitch height of this row
+    // Compute average stitch height from anchored stitches so mid-row chain arches (e.g. ear cutouts) don't flatten row height
+    const anchoredActiveIds = activeIds.filter((id) => stitches[id].anchors.length > 0);
+    const heightSampleIds = anchoredActiveIds.length > 0 ? anchoredActiveIds : activeIds;
     const avgH =
-      activeIds.reduce((acc, id) => acc + STITCH_DIMENSIONS[stitches[id].kind].height, 0) /
-      activeIds.length;
+      heightSampleIds.reduce((acc, id) => acc + STITCH_DIMENSIONS[stitches[id].kind].height, 0) /
+      heightSampleIds.length;
 
     // Determine whether activeIds traverses Left-to-Right or Right-to-Left from parent anchor X positions!
     const isWS = !stitches[activeIds[0]].isRightSide;
@@ -237,9 +239,14 @@ function seedFlatPiece(
     let anchorMeanY = currentY;
     let anchorMeanZ = 0;
     let ancCount = 0;
+    let ancMinX = Infinity;
+    let ancMaxX = -Infinity;
     for (const id of orderedLr) {
       for (const a of stitches[id].anchors) {
-        anchorMeanX += pos[a.targetStitchId * 3];
+        const ax = pos[a.targetStitchId * 3];
+        ancMinX = Math.min(ancMinX, ax);
+        ancMaxX = Math.max(ancMaxX, ax);
+        anchorMeanX += ax;
         anchorMeanY += pos[a.targetStitchId * 3 + 1];
         anchorMeanZ += pos[a.targetStitchId * 3 + 2];
         ancCount++;
@@ -250,6 +257,12 @@ function seedFlatPiece(
       anchorMeanY /= ancCount;
       anchorMeanZ /= ancCount;
     }
+
+    // Check if this row mixes anchored stitches with unanchored mid-row chains (e.g. `ch 9, skip 9 st` cutouts):
+    // align anchored stitches to their parent X columns and interpolate chain bridges across the skipped gap!
+    const hasMixedChainGap =
+      anchoredActiveIds.length > 0 &&
+      orderedLr.some((id) => stitches[id].kind === 'ch' && stitches[id].anchors.length === 0);
 
     let cursorX = anchorMeanX - (totalWidth - STITCH_DIMENSIONS[stitches[orderedLr[0]].kind].width) / 2;
     for (let k = 0; k < orderedLr.length; k++) {
@@ -267,18 +280,54 @@ function seedFlatPiece(
           st.anchors.reduce((s, a) => s + pos[a.targetStitchId * 3 + 2], 0) / st.anchors.length;
       }
 
-      // Out-of-plane subtle relief for FLO / BLO / Post / Bobble stitches!
-      let zOffset = isWS ? -0.04 : 0.04;
+      // Non-drifting alternating relief for BLO / FLO / Post stitches across repeated flat rows
+      const sideSign = st.isRightSide ? 1 : -1;
       const primarySite = st.anchors[0]?.site;
-      if (primarySite === 'blo') zOffset -= 0.35;
-      else if (primarySite === 'flo') zOffset += 0.35;
-      else if (primarySite === 'front_post') zOffset += 0.55;
-      else if (primarySite === 'back_post') zOffset -= 0.55;
-      if (dim.bulge > 0) zOffset += (st.isRightSide ? 1 : -1) * dim.bulge;
+      let zPos = parentZ * 0.5 + (isWS ? -0.04 : 0.04);
+      if (primarySite === 'blo') zPos = -0.22 * sideSign;
+      else if (primarySite === 'flo') zPos = 0.22 * sideSign;
+      else if (primarySite === 'front_post') zPos = 0.45 * sideSign;
+      else if (primarySite === 'back_post') zPos = -0.45 * sideSign;
+      if (dim.bulge > 0) zPos += sideSign * dim.bulge;
 
-      pos[id * 3] = cursorX;
-      pos[id * 3 + 1] = parentY + dim.height;
-      pos[id * 3 + 2] = parentZ + zOffset;
+      const stitchY =
+        st.kind === 'ch' && st.anchors.length === 0 && anchoredActiveIds.length > 0
+          ? anchorMeanY + avgH
+          : parentY + dim.height;
+
+      let stitchX = cursorX;
+      if (hasMixedChainGap) {
+        if (st.anchors.length > 0) {
+          stitchX =
+            st.anchors.reduce((s, a) => s + pos[a.targetStitchId * 3], 0) / st.anchors.length;
+        } else {
+          let prevIdx = k - 1;
+          while (prevIdx >= 0 && stitches[orderedLr[prevIdx]].anchors.length === 0) prevIdx--;
+          let nextIdx = k + 1;
+          while (nextIdx < orderedLr.length && stitches[orderedLr[nextIdx]].anchors.length === 0) {
+            nextIdx++;
+          }
+          const runLen = nextIdx - prevIdx - 1;
+          const posInRun = k - prevIdx;
+          const leftX =
+            prevIdx >= 0
+              ? pos[stitches[orderedLr[prevIdx]].anchors[0].targetStitchId * 3]
+              : Number.isFinite(ancMinX)
+                ? ancMinX - (runLen + 1) * dim.width
+                : cursorX;
+          const rightX =
+            nextIdx < orderedLr.length
+              ? pos[stitches[orderedLr[nextIdx]].anchors[0].targetStitchId * 3]
+              : Number.isFinite(ancMaxX)
+                ? ancMaxX + (runLen + 1) * dim.width
+                : cursorX + (runLen + 1) * dim.width;
+          stitchX = leftX + ((rightX - leftX) * posInRun) / (runLen + 1);
+        }
+      }
+
+      pos[id * 3] = stitchX;
+      pos[id * 3 + 1] = stitchY;
+      pos[id * 3 + 2] = zPos;
       cursorX += dim.width;
     }
 
@@ -301,6 +350,49 @@ function seedFlatPiece(
     }
 
     currentY = anchorMeanY + avgH;
+  }
+
+  // Wrap flat panel into a 3D cylindrical tube around the Y axis when an edge-join seam is present (e.g. ribbed beanie hat)
+  if (piece.tubeSeam && piece.stitchIds.length >= 6) {
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const id of piece.stitchIds) {
+      if (stitches[id].isTurningChain) continue;
+      minU = Math.min(minU, pos[id * 3]);
+      maxU = Math.max(maxU, pos[id * 3]);
+      minV = Math.min(minV, pos[id * 3 + 1]);
+      maxV = Math.max(maxV, pos[id * 3 + 1]);
+    }
+    if (Number.isFinite(minU) && Number.isFinite(minV)) {
+      const spanU = Math.max(1, maxU - minU);
+      const avgRowStep = (maxV - minV) / Math.max(1, pieceRows.length - 1);
+      const circ = Math.max(2, maxV - minV + avgRowStep);
+      const baseR = Math.max(1.2, circ / (2 * Math.PI));
+      const crownAtMinU = piece.tubeSeam.crownAtStartX ?? true;
+
+      for (const id of piece.stitchIds) {
+        const u = pos[id * 3];
+        const v = pos[id * 3 + 1];
+        const w = pos[id * 3 + 2];
+        const rawT = crownAtMinU ? (maxU - u) / spanU : (u - minU) / spanU;
+        const t = Math.max(0, Math.min(1.03, rawT));
+        const theta = ((v - minV) / circ) * Math.PI * 2;
+        let hatY = t * spanU;
+        let r = baseR + w;
+
+        if (piece.tubeSeam.cinchTop && t > 0.78) {
+          const ct = Math.min(1.15, (t - 0.78) / 0.22);
+          r = baseR * (1 - 0.55 * ct * ct) + w;
+          hatY = t * spanU - 0.65 * ct * ct;
+        }
+
+        pos[id * 3] = Math.cos(theta) * r;
+        pos[id * 3 + 1] = hatY;
+        pos[id * 3 + 2] = Math.sin(theta) * r;
+      }
+    }
   }
 }
 
@@ -1807,30 +1899,61 @@ function patternChainSpacesInRow(ringIds: number[], stitches: StitchNode[]): num
   return [...ids];
 }
 
-function buildDistanceConstraints(pattern: CompiledPattern): DistanceConstraint[] {
+function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): DistanceConstraint[] {
   const { stitches, pieces, rows } = pattern;
   const constraints: DistanceConstraint[] = [];
   const flatOrHyperbolicPieces = new Set<string>();
+  const cinchCrownThresholdByPiece = new Map<string, number>();
+
   for (const p of pieces) {
     const pieceRowCount = rows.filter((r) => r.pieceId === p.id).length;
     const isFlatJoined = isFlatBotanicalOrLaceMotif(p, stitches, pieceRowCount);
     const hasDecreases = p.stitchIds.some((id) => stitches[id].anchors.length > 1);
-    if (isFlatJoined || (!p.stuffed && !hasDecreases && p.workMode !== 'flat_rows')) {
+    if (
+      isFlatJoined ||
+      Boolean(p.tubeSeam) ||
+      (!p.stuffed && !hasDecreases && p.workMode !== 'flat_rows')
+    ) {
       flatOrHyperbolicPieces.add(p.id);
+    }
+    if (p.tubeSeam?.cinchTop && p.stitchIds.length > 0) {
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const id of p.stitchIds) {
+        minY = Math.min(minY, pos[id * 3 + 1]);
+        maxY = Math.max(maxY, pos[id * 3 + 1]);
+      }
+      cinchCrownThresholdByPiece.set(p.id, minY + 0.78 * (maxY - minY));
     }
   }
 
   for (const st of stitches) {
     const dim = STITCH_DIMENSIONS[st.kind];
     const isFlatOrHyperbolic = flatOrHyperbolicPieces.has(st.pieceId);
+    const crownThresholdY = cinchCrownThresholdByPiece.get(st.pieceId);
 
     // 1. Working-yarn sequential edge
     if (st.prevStitchId !== null && stitches[st.prevStitchId]?.pieceId === st.pieceId) {
-      let restW = st.isTurningChain ? dim.height * 0.85 : dim.width * 0.95;
+      const prevSt = stitches[st.prevStitchId];
+      let restW = st.isTurningChain ? Math.max(dim.height * 0.95, 0.65) : dim.width * 0.95;
       if (st.label === 'spur turning ch') {
         restW = 0.58;
       } else if (st.label === 'sl st (anchor spur)') {
         restW = 0.62;
+      } else {
+        const seededSeqDist = Math.hypot(
+          pos[st.id * 3] - pos[prevSt.id * 3],
+          pos[st.id * 3 + 1] - pos[prevSt.id * 3 + 1],
+          pos[st.id * 3 + 2] - pos[prevSt.id * 3 + 2]
+        );
+        const isChainGapBridge =
+          (st.kind === 'ch' && !st.isTurningChain && st.anchors.length === 0) ||
+          (prevSt.kind === 'ch' && !prevSt.isTurningChain && prevSt.anchors.length === 0);
+        if (isChainGapBridge) {
+          restW = Math.max(restW, Math.min(1.25, seededSeqDist * 0.96));
+        } else if (st.isTurningChain && crownThresholdY !== undefined) {
+          restW = Math.max(restW, Math.min(1.5, seededSeqDist * 0.95));
+        }
       }
       constraints.push({
         a: st.prevStitchId,
@@ -1846,12 +1969,33 @@ function buildDistanceConstraints(pattern: CompiledPattern): DistanceConstraint[
     for (let k = 0; k < st.anchors.length; k++) {
       const anc = st.anchors[k];
       if (anc.targetStitchId >= 0 && anc.targetStitchId < stitches.length) {
-        const restH =
+        let restH =
           st.label === 'sl st (anchor spur)'
             ? 0.78
             : anc.site === 'ring_center'
               ? 0.85
               : Math.max(0.25, dim.height * 0.96);
+        let postCompliance =
+          st.label === 'sl st (anchor spur)'
+            ? 0.08
+            : anc.site === 'chain_space'
+              ? 0.05
+              : 0.012;
+
+        if (
+          crownThresholdY !== undefined &&
+          (pos[st.id * 3 + 1] > crownThresholdY ||
+            pos[anc.targetStitchId * 3 + 1] > crownThresholdY)
+        ) {
+          const seededDist = Math.hypot(
+            pos[st.id * 3] - pos[anc.targetStitchId * 3],
+            pos[st.id * 3 + 1] - pos[anc.targetStitchId * 3 + 1],
+            pos[st.id * 3 + 2] - pos[anc.targetStitchId * 3 + 2]
+          );
+          restH = Math.min(restH, Math.max(0.45, seededDist * 1.02));
+          postCompliance = Math.max(postCompliance, 0.16);
+        }
+
         const parentSt = stitches[anc.targetStitchId];
         const enforceUpwardY =
           k === 0 &&
@@ -1864,16 +2008,71 @@ function buildDistanceConstraints(pattern: CompiledPattern): DistanceConstraint[
           a: anc.targetStitchId,
           b: st.id,
           restLength: restH,
-          compliance:
-            st.label === 'sl st (anchor spur)'
-              ? 0.08
-              : anc.site === 'chain_space'
-                ? 0.05
-                : 0.012,
+          compliance: postCompliance,
           isPrimaryPost: k === 0,
           enforceUpwardY,
         });
       }
+    }
+  }
+
+  // 2.5 Tube-seam edge join: stitch together the usable foundation chain and the last active row of cylindrical flat pieces
+  for (const piece of pieces) {
+    if (!piece.tubeSeam) continue;
+    const pRows = rows.filter((r) => r.pieceId === piece.id && !r.isBorder);
+    if (pRows.length < 2) continue;
+
+    const firstRow = pRows[0];
+    const lastRow = pRows[pRows.length - 1];
+    const foundationIds: number[] = [];
+    for (let id = firstRow.firstStitchId; id <= firstRow.lastStitchId; id++) {
+      const st = stitches[id];
+      if (st.pieceId === piece.id && st.kind === 'ch' && !st.isTurningChain && st.anchors.length === 0) {
+        foundationIds.push(id);
+      }
+    }
+    const lastRowIds: number[] = [];
+    for (let id = lastRow.firstStitchId; id <= lastRow.lastStitchId; id++) {
+      const st = stitches[id];
+      if (st.pieceId === piece.id && !st.isTurningChain) {
+        lastRowIds.push(id);
+      }
+    }
+    if (foundationIds.length === 0 || lastRowIds.length === 0) continue;
+
+    foundationIds.sort((a, b) => pos[a * 3 + 1] - pos[b * 3 + 1]);
+    lastRowIds.sort((a, b) => pos[a * 3 + 1] - pos[b * 3 + 1]);
+
+    const lastRowAvgH =
+      lastRowIds.reduce((acc, id) => acc + STITCH_DIMENSIONS[stitches[id].kind].height, 0) /
+      lastRowIds.length;
+    const crownThresholdY = cinchCrownThresholdByPiece.get(piece.id);
+    const pairCount = Math.min(foundationIds.length, lastRowIds.length);
+    for (let k = 0; k < pairCount; k++) {
+      const fid = foundationIds[k];
+      const lid = lastRowIds[k];
+      let seamRest = Math.max(0.8, lastRowAvgH * 0.96);
+      let seamCompliance = 0.025;
+      if (
+        crownThresholdY !== undefined &&
+        (pos[fid * 3 + 1] > crownThresholdY || pos[lid * 3 + 1] > crownThresholdY)
+      ) {
+        const seededDist = Math.hypot(
+          pos[lid * 3] - pos[fid * 3],
+          pos[lid * 3 + 1] - pos[fid * 3 + 1],
+          pos[lid * 3 + 2] - pos[fid * 3 + 2]
+        );
+        seamRest = Math.min(seamRest, Math.max(0.45, seededDist * 1.02));
+        seamCompliance = 0.16;
+      }
+      constraints.push({
+        a: fid,
+        b: lid,
+        restLength: seamRest,
+        compliance: seamCompliance,
+        isPrimaryPost: false,
+        enforceUpwardY: false,
+      });
     }
   }
 
@@ -2346,7 +2545,7 @@ export function solveStitchGeometry(
   seedInitialPositions(pattern, positions);
 
   // Step 2: Build base XPBD constraints & run local per-piece pre-relaxation
-  const baseConstraints = buildDistanceConstraints(pattern);
+  const baseConstraints = buildDistanceConstraints(pattern, positions);
   const iterations = options.iterations ?? 28;
   const dtSub = 1 / 60;
 
