@@ -1402,6 +1402,78 @@ class PieceCompiler {
 
     // Case D: "in Nth ch from hook" offset adjustment on foundation chain or mid-round chain spur!
     if (stmt.target.kind === 'from_hook') {
+      const pieceRowCount = this.rows.filter((r) => r.pieceId === this.piece.id).length;
+      const usableAfterSkip = this.foundationIds.length - Math.max(1, stmt.target.offset - 1);
+      const totalFan = stmt.count * stmt.fanPerParent;
+      const isSingleChainRingStart =
+        this.foundationIds.length >= 2 &&
+        usableAfterSkip === 1 &&
+        pieceRowCount <= 1 &&
+        !state.hasAnchoredInRow &&
+        totalFan >= 2 &&
+        (this.spiralQueue.length === this.foundationIds.length ||
+          this.flatBoundary.length === this.foundationIds.length);
+
+      if (isSingleChainRingStart) {
+        const centerChId = this.foundationIds[0];
+        for (const skippedId of this.foundationIds.slice(1)) {
+          this.stitches[skippedId].isTurningChain = true;
+          this.stitches[skippedId].label = 'ch-2 ring turning ch';
+        }
+        if (!this.pieceUsesFlatTurnsOrRows()) {
+          this.workMode = 'spiral_rounds';
+          this.closedBottom = true;
+          this.magicRingId = centerChId;
+          this.isJoinedChainRing = false;
+          this.spiralQueue = [];
+          this.flatBoundary = [];
+          for (let k = 0; k < totalFan; k++) {
+            const st = this.emitStitch({
+              rowNumber: state.rowNumber,
+              rowSourceLine: state.rowSourceLine,
+              indexInRow: state.workedCount,
+              kind: stmt.stitch,
+              label: `${stmt.stitch.replace('_', ' ')} (${k + 1} of ${totalFan} in ch-2 ring)`,
+              anchors: [{ targetStitchId: centerChId, site: 'ring_center' }],
+              span: stmt.span,
+            });
+            if (this.currentRoundFirstStitchId === null) this.currentRoundFirstStitchId = st.id;
+            this.currentRoundQueue.push({ stitchId: st.id, site: 'both_loops' });
+            state.workedCount++;
+            state.nonChainWorkedCount++;
+            state.hasAnchoredInRow = true;
+            state.emittedRowIds.push(st.id);
+          }
+          return;
+        }
+
+        // Flat-row ch-2 fan (e.g. "Ears: With MC, ch 2. / 1st row: 4 sc in 2nd ch from hook.")
+        this.workMode = 'flat_rows';
+        this.flatBoundary = [{ stitchId: centerChId, defaultSite: 'both_loops' }];
+        this.flatCursor = 0;
+        this.flatDir = -1;
+        this.spiralQueue = [];
+        const emittedIds: number[] = [];
+        for (let k = 0; k < totalFan; k++) {
+          const st = this.emitStitch({
+            rowNumber: state.rowNumber,
+            rowSourceLine: state.rowSourceLine,
+            indexInRow: state.workedCount,
+            kind: stmt.stitch,
+            label: `${stmt.stitch.replace('_', ' ')} (${k + 1} of ${totalFan} in 2nd ch)`,
+            anchors: [{ targetStitchId: centerChId, site: effectiveSite }],
+            span: stmt.span,
+          });
+          emittedIds.push(st.id);
+          state.workedCount++;
+          state.nonChainWorkedCount++;
+          state.hasAnchoredInRow = true;
+          state.emittedRowIds.push(st.id);
+        }
+        this.replaceFlatParentsWithChildren(1, emittedIds);
+        return;
+      }
+
       this.activateFromHookOffset(stmt.target.offset, state);
     } else {
       this.lastMidRowChainIds = [];

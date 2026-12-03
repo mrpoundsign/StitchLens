@@ -107,7 +107,12 @@ function mapStitchKind(rawToken: string, dialect: CrochetDialect): StitchKind | 
 
 function classifyMilestoneLine(trimmed: string): MilestoneAnnotation['kind'] | null {
   const lower = trimmed.toLowerCase();
-  if (/^(embroider|stitch\s+details|(?:add|attach|insert|place)\s+(?:the\s+)?(?:safety\s+)?eyes|sew\s+face)\b/.test(lower)) {
+  if (
+    /^(embroider|stitch\s+details|(?:add|attach|insert|place|secure)\s+(?:the\s+)?(?:safety\s+)?eyes|sew\s+face)\b/.test(
+      lower
+    ) ||
+    /^with\s+[a-z0-9\s_-]+yarn\s*,\s*(?:embroider|sew|stitch)\b/.test(lower)
+  ) {
     return 'embroider';
   }
   if (/^(glue|hot\s+glue|fabric\s+glue)\b/.test(lower)) {
@@ -130,8 +135,20 @@ function classifyMilestoneLine(trimmed: string): MilestoneAnnotation['kind'] | n
   return null;
 }
 
+function isTopLevelSentencePeriod(input: string, index: number, sliceStart: number): boolean {
+  if (input[index] !== '.') return false;
+  if (index < input.length - 1 && !/\s/.test(input[index + 1])) {
+    return false;
+  }
+  const before = input.slice(sliceStart, index).trim();
+  if (/(?:^|\s)rep$/i.test(before) && /^\s*from\b/i.test(input.slice(index + 1))) {
+    return false;
+  }
+  return true;
+}
+
 /**
- * Splits a row body by commas or semicolons only at top-level (not inside (...) or [...] or *...*).
+ * Splits a row body by commas, semicolons, or top-level sentence periods (not inside (...) or [...] or *...*).
  */
 function splitTopLevelClauses(input: string): Array<{ text: string; offset: number }> {
   const results: Array<{ text: string; offset: number }> = [];
@@ -155,7 +172,7 @@ function splitTopLevelClauses(input: string): Array<{ text: string; offset: numb
     }
 
     const atTop = depthParen === 0 && depthBracket === 0 && !inStar;
-    if (atTop && (ch === ',' || ch === ';')) {
+    if (atTop && (ch === ',' || ch === ';' || isTopLevelSentencePeriod(input, i, start))) {
       const slice = input.slice(start, i).trim();
       if (slice.length > 0) {
         const leadingWs = input.slice(start, i).search(/\S/);
@@ -197,7 +214,11 @@ function stripInlineParentheticalNotes(input: string): string {
       if (prevNonSpace !== ')' && prevNonSpace !== ']') {
         inStar = !inStar;
       }
-    } else if ((ch === ',' || ch === ';' || ch === ':') && depthBracket === 0 && !inStar) {
+    } else if (
+      (ch === ',' || ch === ';' || ch === ':' || isTopLevelSentencePeriod(input, i, lastSepIdx + 1)) &&
+      depthBracket === 0 &&
+      !inStar
+    ) {
       lastSepIdx = i;
     } else if (ch === '(' && depthBracket === 0 && !inStar) {
       // Find matching closing ')'
@@ -238,7 +259,8 @@ function stripInlineParentheticalNotes(input: string): string {
           afterTrimmed !== '' &&
           !afterTrimmed.startsWith(',') &&
           !afterTrimmed.startsWith(';') &&
-          !afterTrimmed.startsWith(':')
+          !afterTrimmed.startsWith(':') &&
+          !afterTrimmed.startsWith('.')
         ) {
           out += ', ';
         }
@@ -254,11 +276,12 @@ function stripInlineParentheticalNotes(input: string): string {
         afterTrimmed === '' ||
         afterTrimmed.startsWith(',') ||
         afterTrimmed.startsWith(';') ||
-        afterTrimmed.startsWith(':')
+        afterTrimmed.startsWith(':') ||
+        afterTrimmed.startsWith('.')
       ) {
         // Nothing needed; existing separator or end of string handles it
       } else if (
-        /^(?:x\b|×|\*|\d+\s*times?\b|times?\b|in\b|into\b|around\b|across\b|and\b|of\b)/i.test(
+        /^(?:x\b|×|\*|\d+\s*times?\b|(?:once|twice|thrice)\b|times?\b|in\b|into\b|around\b|across\b|and\b|of\b)/i.test(
           afterTrimmed
         )
       ) {
@@ -308,7 +331,22 @@ function extractDeclaredCount(body: string): { cleanedBody: string; declaredCoun
   if (dashMatch && dashMatch[1].trim().length > 0) {
     return { cleanedBody: dashMatch[1].trimEnd(), declaredCount: Number(dashMatch[2]) };
   }
-  return { cleanedBody: trimmed, declaredCount: null };
+  // Case 3: trailing Yarnspirations bare stitch count after a period: "... around. 18 sc." / "... 6 times. 6 sts."
+  const bareDotMatch = trimmed.match(
+    /^(.*?\.)\s*(\d+)\s+(sts?|stitches|sc|hdc|dc|tr|htr|dtr|pb|pa|pma|pad)\s*\.?$/i
+  );
+  if (bareDotMatch) {
+    const prefixNoDot = bareDotMatch[1].slice(0, -1).trimEnd();
+    const unit = bareDotMatch[3];
+    const hasWorkedPrefix =
+      /\b(?:sc|hdc|dc|tr|htr|dtr|inc|dec|sc2tog|dc2tog|hdc2tog|tog|pb|pa|pma|pad|rep|around|across|times|twice|thrice)\b|\*/i.test(
+        prefixNoDot
+      );
+    if (/^sts?$|^stitches$/i.test(unit) || hasWorkedPrefix) {
+      return { cleanedBody: prefixNoDot, declaredCount: Number(bareDotMatch[2]) };
+    }
+  }
+  return { cleanedBody: trimmed.replace(/\.+$/, '').trimEnd(), declaredCount: null };
 }
 
 function parseAssemblyDirective(
@@ -595,7 +633,7 @@ function parseTargetSuffix(
 
   // "in next N sts / chs" or "in all N st" or "sc in next 26" -> expands count & optional per-parent fan!
   const inNextCountMatch = working.match(
-    /\b(?:in|en)\s+(?:(?:the\s+)?(next|all|remaining|last|first)|(each)\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+)?)\s*(\d+)(?:\s*(?:(?:ch(?:ain)?|cad)\s+)?(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)\b|(?=\s*$))/i
+    /\b(?:in|en)\s+(?:(?:the\s+)?(next|all|remaining|rem|last|first)|(each)\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+|rem\s+|last\s+)?)\s*(\d+)(?:\s*(?:(?:ch(?:ain)?|cad)\s+)?(?:sts?|stitch(?:es)?|chs?|chains?|sc|hdc|dc|tr|htr|dtr|sl\s*st|pts?|puntos?|pb|pa|pma)\b|(?=\s*$))/i
   );
   if (inNextCountMatch) {
     const qualifier = (inNextCountMatch[1] ?? inNextCountMatch[2] ?? '').toLowerCase();
@@ -633,9 +671,9 @@ function parseTargetSuffix(
     };
   }
 
-  // Same / single stitch fan: "in same st", "in last ch", "in first st", "in next st", "into next sl st", "en el mismo pt"
+  // Same / single stitch fan: "in same st", "in last ch", "in first st", "in next sc", "into next sl st", "en el mismo pt"
   const inSingleMatch = working.match(
-    /\b(?:in|into|en)\s+(?:the\s+|el\s+|la\s+)?(?:same|last|first|next|mismo|último|ultimo|siguiente|sc|dc|pb|single\s+crochet|double\s+crochet|punto\s+bajo|last\s+single\s+crochet)\s*(?:sl\s*st|slip\s+stitch|st|stitch|ch|chain|pt|punto|cad|cadena)?\b/i
+    /\b(?:in|into|en)\s+(?:the\s+|el\s+|la\s+)?(?:same|last|first|next|mismo|último|ultimo|siguiente|sc|dc|pb|single\s+crochet|double\s+crochet|punto\s+bajo|last\s+single\s+crochet)\s*(?:sl\s*st|slip\s+stitch|st|stitch|ch|chain|sc|hdc|dc|tr|htr|dtr|pt|punto|cad|cadena)?\b/i
   );
   if (inSingleMatch) {
     const whichWord = inSingleMatch[0].toLowerCase();
@@ -650,6 +688,9 @@ function parseTargetSuffix(
         subPartRef,
       };
     }
+    if (!isMulti && /\b(?:next|siguiente)\b/.test(whichWord)) {
+      return { core, target: { kind: 'next_each' }, siteOverride, subPartRef };
+    }
     if (isMulti || /same|last|mismo|último|ultimo|sc|dc|pb|single|double|punto\s+bajo/.test(whichWord)) {
       return { core, target: { kind: 'same_stitch' }, siteOverride, subPartRef };
     }
@@ -658,7 +699,7 @@ function parseTargetSuffix(
 
   // "in each st around / across / to end", "in all sts", "in each", or trailing "around / across"
   const aroundMatch = working.match(
-    /\b(?:(?:in|en)\s+(?:each|all|every|cada)(?:\s+(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?))?(?:\s+(?:around|across|to\s+end|alrededor))?|(?:around|across|alrededor))$/i
+    /\b(?:(?:in|en)\s+(?:each|all|every|cada)(?:\s+(?:sts?|stitch(?:es)?|chs?|chains?|sc|hdc|dc|tr|htr|dtr|sl\s*st|pts?|puntos?|pb|pa|pma))?(?:\s+(?:around|across|to\s+end|alrededor))?|(?:around|across|alrededor))$/i
   );
   if (aroundMatch) {
     let core = working.slice(0, aroundMatch.index).trim();
@@ -666,6 +707,16 @@ function parseTargetSuffix(
     if (isInEach && /^1\s*(?=[a-z])/i.test(core)) {
       // "1sc in each stitch around" or "1 sc in each" -> 1 stitch per parent around!
       core = core.replace(/^1\s*/, '').trim();
+    }
+    const fanLeadMatch = isInEach ? core.match(/^([2-6])\s+([a-z].*)$/i) : null;
+    if (fanLeadMatch) {
+      return {
+        core: fanLeadMatch[2].trim(),
+        target: { kind: 'all_remaining' },
+        siteOverride,
+        fanOverride: Number(fanLeadMatch[1]),
+        subPartRef,
+      };
     }
     if (core.length > 0 && !/^\d+/.test(core)) {
       return { core, target: { kind: 'all_remaining' }, siteOverride, subPartRef };
@@ -677,6 +728,12 @@ function parseTargetSuffix(
 
   return { core: working, target: { kind: 'next_each' }, siteOverride, subPartRef };
 }
+
+const WORD_MULT: Record<string, number> = {
+  once: 1,
+  twice: 2,
+  thrice: 3,
+};
 
 function parseStatementList(
   rawBody: string,
@@ -812,10 +869,11 @@ function parseStatementList(
       let sharedTarget: TargetMode | undefined;
 
       const multMatch = suffix.match(
-        /^(?:[x×*]\s*(\d+)|(\d+)\s*(?:times?\b|[x×]\b)|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)(?:\s*(?:times?|sts?|stitches))?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
+        /^(?:[x×*]\s*(\d+)|(\d+)\s*(?:times?\b|[x×]\b)|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)(?:\s*(?:times?|sts?|stitches))?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b|(?:rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*)?(once|twice|thrice)\b)/i
       );
       if (multMatch) {
-        times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
+        const wordVal = multMatch[5] ? WORD_MULT[multMatch[5].toLowerCase()] : undefined;
+        times = wordVal ?? Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
       } else if (/\b(?:around|across|to\s+end|to\s+last)\b/i.test(suffix)) {
         times = 'around_or_end';
         const lastMatch = suffix.match(/to\s+last\s+(\d+)/i);
@@ -841,19 +899,22 @@ function parseStatementList(
       continue;
     }
 
-    // 4. Asterisk repeat: "*sc, inc* x 6" or "*dc, ch 1, sk 1; rep from * around"
+    // 4. Asterisk repeat: "*sc, inc* x 6" or "*dc, ch 1, sk 1; rep from * around" or "*1 sc in next sc. 2 sc in next sc. Rep from * around"
     const starMatch = rawClause.match(/^\*([^*]+)\*\s*(.*)$/i);
     if (starMatch) {
-      const innerText = starMatch[1].trim();
+      const innerText = starMatch[1]
+        .replace(/(?:\s*[,;.]\s*|\s+)rep(?:eat)?\.?\s+from\s*$/i, '')
+        .trim();
       const suffix = starMatch[2].trim();
       const innerBody = parseStatementList(innerText, lineNum, span.colStart + 1, dialect, diagnostics);
       let times: number | 'around_or_end' = 'around_or_end';
       let leaveUnworked = 0;
       const multMatch = suffix.match(
-        /(?:[x×*]\s*(\d+)|(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)(?:\s*(?:times?|sts?|stitches))?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
+        /(?:[x×*]\s*(\d+)|(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)(?:\s*(?:times?|sts?|stitches))?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b|(?:rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*)?(once|twice|thrice)\b)/i
       );
       if (multMatch) {
-        times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
+        const wordVal = multMatch[5] ? WORD_MULT[multMatch[5].toLowerCase()] : undefined;
+        times = wordVal ?? Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
       } else {
         const lastMatch = suffix.match(/to\s+last\s+(\d+)/i);
         if (lastMatch) leaveUnworked = Number(lastMatch[1]);
@@ -938,6 +999,15 @@ function parseStatementList(
     for (const subRaw of subParts) {
       let part = subRaw.trim();
       if (!part) continue;
+
+      // Benign non-stitch advisory sub-clauses ("making sure not to twist ch", "place a marker", etc.)
+      if (
+        /^(?:making\s+sure\s+not\s+to\s+twist\b|being\s+careful\s+not\s+to\s+twist\b|do\s+not\s+(?:turn|join|twist|finish)\b|place\s+(?:a\s+)?(?:stitch\s+)?marker\b|pm\b|mark\s+(?:first|1st|last)\s+(?:st|stitch|sc|rnd)\b|ch\s+\d+\s+does\s+not\s+count\b)/i.test(
+          part
+        )
+      ) {
+        continue;
+      }
 
       // Color change prefix: "CC: to grey", "CC: Green", "Change colour to White", "Colour: Golden Brown"
       const ccMatch = part.match(
@@ -1079,12 +1149,13 @@ function parseStatementList(
         part = part.replace(/^(?:flo|phd|front\s+loop\s+only|por\s+hebra\s+delantera)\s+/i, '').trim();
       }
 
-      // Support "<token> x <N>" and "<token> N times" (e.g. "inc x 2", "inc 6 times", "dec x 6", "aum x 6", "dism x 6")
+      // Support "<token> x <N>" and "<token> N times" and "<token> twice" (e.g. "inc x 2", "inc 6 times", "dec twice")
       const trailingMultMatch = part.match(
-        /^([a-z\s]+?)\s*(?:[x×*]\s*(\d+)|(?:rep(?:eat)?(?:\s+(?:this|that|it))?\s+)?(\d+)\s*times?)$/i
+        /^([a-z\s]+?)\s*(?:[x×*]\s*(\d+)|(?:rep(?:eat)?(?:\s+(?:this|that|it))?\s+)?(?:(\d+)\s*times?|(once|twice|thrice)))$/i
       );
       if (trailingMultMatch) {
-        const mult = trailingMultMatch[2] ?? trailingMultMatch[3];
+        const wordMult = trailingMultMatch[4] ? WORD_MULT[trailingMultMatch[4].toLowerCase()] : undefined;
+        const mult = wordMult ?? trailingMultMatch[2] ?? trailingMultMatch[3];
         part = `${mult} ${trailingMultMatch[1].trim()}`;
       }
 
@@ -1433,6 +1504,211 @@ function parseNaturalAssemblySentence(
   return false;
 }
 
+const STANDARD_ROW_HEADER_REGEX =
+  /^(?:(foundation)\s*[:.-]|(rnds?|rounds?|rows?|r)\s*(\d+)(?:\s*(?:[-–—&]|\bto\b|\band\b)\s*(?:(?:rnds?|rounds?|rows?|r)\s*)?(\d+))?(?:\s*\([^)]*\))?(?:\s*\[(RS|WS)\])?(?:\s*[:.-]|\s+)|(\d+)(?:\s*[-–—]\s*(\d+))?\s*[.):-])\s*(.+)$/i;
+
+const ORDINAL_ROW_HEADER_REGEX =
+  /^(\d+)(?:st|nd|rd|th)?(?:\s*(?:[-–—&]|\bto\b|\band\b)\s*(\d+)(?:st|nd|rd|th)?)?\s+(rnds?|rounds?|rows?)(?:\s*\([^)]*\))?(?:\s*\[(RS|WS)\])?\s*[:.-]\s*(.+)$/i;
+
+const FOUNDATION_BODY_REGEX =
+  /^(?:(?:ch|chain|chains|cad|cadenas)\s+\d+|\d+\s*(?:ch|chain|chains|cad|cadenas)|\d+\s*(?:sc|dc|pb)\s+in\s+(?:a\s+)?(?:magic\s+ring|mr|mc)|(?:a\s+)?magic\s+(?:ring|circle))\b/i;
+
+function stripFoundationLinePrefix(trimmed: string): { colorCandidate?: string; rest: string } {
+  let rest = trimmed
+    .replace(/^(?:leaving\s+(?:a\s+)?long\s+(?:end|tail)(?:\s+for\s+sewing)?\s*,\s*)+/i, '')
+    .trim();
+  let colorCandidate: string | undefined;
+  const withColorMatch = rest.match(
+    /^(?:(?:start(?:ing)?\s+)?(?:with|using|in)\s+(?:colou?r\s+)?([#a-z0-9\s_-]+?)(?:\s+yarn)?\s*,\s*)(.+)$/i
+  );
+  if (withColorMatch) {
+    colorCandidate = withColorMatch[1].trim();
+    rest = withColorMatch[2].trim();
+  }
+  return { colorCandidate, rest };
+}
+
+function isFoundationLine(trimmed: string): boolean {
+  return FOUNDATION_BODY_REGEX.test(stripFoundationLinePrefix(trimmed).rest);
+}
+
+interface ParsedRowHeaderInfo {
+  isFoundation: boolean;
+  keyword: string;
+  startNum: number;
+  endNum: number;
+  sideHint?: 'RS' | 'WS';
+  rawBodyPart: string;
+}
+
+function matchRowHeaderLine(
+  trimmed: string,
+  fallbackRowNum: number
+): ParsedRowHeaderInfo | null {
+  const std = trimmed.match(STANDARD_ROW_HEADER_REGEX);
+  if (std) {
+    const isFoundation = Boolean(std[1]);
+    const startNum = isFoundation ? 0 : Number(std[3] ?? std[6] ?? fallbackRowNum);
+    const endNum = isFoundation ? 0 : Number(std[4] ?? std[7] ?? startNum);
+    return {
+      isFoundation,
+      keyword: (std[2] ?? '').toLowerCase(),
+      startNum,
+      endNum,
+      sideHint: std[5]?.toUpperCase() as 'RS' | 'WS' | undefined,
+      rawBodyPart: std[8],
+    };
+  }
+  const ord = trimmed.match(ORDINAL_ROW_HEADER_REGEX);
+  if (ord) {
+    const startNum = Number(ord[1]);
+    const endNum = ord[2] ? Number(ord[2]) : startNum;
+    return {
+      isFoundation: false,
+      keyword: ord[3].toLowerCase(),
+      startNum,
+      endNum,
+      sideHint: ord[4]?.toUpperCase() as 'RS' | 'WS' | undefined,
+      rawBodyPart: ord[5],
+    };
+  }
+  return null;
+}
+
+function isStandaloneColorLine(trimmed: string): boolean {
+  const candidate = trimmed.replace(/\s*\([^)]*\)\s*\.?$/g, '').trim();
+  if (/^(?:colou?r\s*:\s*|change\s+colou?r\s+to\s+|cc\s*:\s*(?:to\s+)?)([#a-z0-9\s_-]+)$/i.test(candidate)) {
+    return true;
+  }
+  const nat = candidate.match(
+    /^(?:(?:start\s+)?(?:use|using|with)|switch\s+to|change\s+to)\s+([#a-z0-9\s_-]+?)(?:\s+yarn(?:\s+(?:and|to)\s+(?:crochet|make|chain|work)\b.*)?)?\.?$/i
+  );
+  return Boolean(nat && isYarnColorPhrase(nat[1]));
+}
+
+const BARE_HEADER_REJECT_START =
+  /^(?:row|rnd|round|r\d+|cc|colou?r|note|notes|tip|tips|border|edging|materials|supplies|abbreviations|gauge|measurements|size|instructions|directions|pattern|finishing|assembly|sewing|skip|photo|fig|step|repeat|rep|continue|fasten|stuff|sew|embroider|glue|attach|weave|cut|leave|leaving|secure|insert|place|add|draw|pull|push|flatten|position|take|use|using|with|do\s+not|we\b|in\s+round|start\s+in|rounds?\s+\d)\b/i;
+
+function isPlausibleBarePieceHeader(
+  trimmed: string,
+  upcomingLogicalLines: Array<{ rawLine: string; lineNum: number }>
+): { title: string; bracketColor?: string } | null {
+  const m = trimmed.match(/^([A-Za-z][A-Za-z0-9\s()'_-]{1,36})(?:\[([^\]]+)\])?\s*\.?$/);
+  if (!m) return null;
+  const rawTitle = m[1].trim();
+  if (!rawTitle || BARE_HEADER_REJECT_START.test(rawTitle)) return null;
+  if (classifyMilestoneLine(trimmed) || isStandaloneColorLine(trimmed) || isFoundationLine(trimmed)) {
+    return null;
+  }
+  if (matchRowHeaderLine(trimmed, 1)) return null;
+
+  // Reject unparenthesized numbers inside bare titles (unless `(make 2)` or `2x`)
+  const titleWithoutParens = rawTitle.replace(/\([^)]*\)/g, '').trim();
+  if (!titleWithoutParens || /\d/.test(titleWithoutParens)) return null;
+  const words = titleWithoutParens.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 4) return null;
+  const hasMakeParens = /\((?:make\s+\d+|\d+\s*x)\)/i.test(rawTitle);
+  if (!hasMakeParens && !/^[A-Z]/.test(rawTitle)) return null;
+
+  // Lookahead: must be closely followed (within 2 lines, skipping blank/comment/color/note lines)
+  // by a foundation line or a row/round header starting a piece (row 0 or 1), before another piece header.
+  let looked = 0;
+  for (const nextEntry of upcomingLogicalLines) {
+    const nextTrimmed = nextEntry.rawLine.trim();
+    if (!nextTrimmed || nextTrimmed.startsWith('#') || nextTrimmed.startsWith('//')) continue;
+    if (/^={2,}|^([A-Za-z][A-Za-z0-9\s()'_-]{1,40})(?:\[([^\]]+)\])?\s*:\s*$/.test(nextTrimmed)) {
+      return null;
+    }
+    if (isFoundationLine(nextTrimmed)) {
+      return { title: rawTitle, bracketColor: m[2] };
+    }
+    const nextRow = matchRowHeaderLine(nextTrimmed, 1);
+    if (nextRow) {
+      return nextRow.startNum <= 1 ? { title: rawTitle, bracketColor: m[2] } : null;
+    }
+    looked++;
+    if (looked >= 2) break;
+  }
+  return null;
+}
+
+function hasUnclosedDelimiters(s: string): boolean {
+  let paren = 0;
+  let bracket = 0;
+  let starOpen = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '(') paren++;
+    else if (ch === ')' && paren > 0) paren--;
+    else if (ch === '[') bracket++;
+    else if (ch === ']' && bracket > 0) bracket--;
+    else if (ch === '*' && paren === 0 && bracket === 0) {
+      const prevNonSpace = s.slice(0, i).trimEnd().slice(-1);
+      if (prevNonSpace !== ')' && prevNonSpace !== ']') {
+        starOpen = !starOpen;
+      }
+    }
+  }
+  return paren > 0 || bracket > 0 || starOpen;
+}
+
+function shouldJoinWrappedLine(
+  curTrimmed: string,
+  nextTrimmed: string
+): boolean {
+  if (!curTrimmed || !nextTrimmed) return false;
+  const curIsRow = Boolean(matchRowHeaderLine(curTrimmed, 1));
+  const curIsFoundation = isFoundationLine(curTrimmed);
+  const curIsMilestone = Boolean(classifyMilestoneLine(curTrimmed));
+  if (!curIsRow && !curIsFoundation && !curIsMilestone) return false;
+
+  if (
+    nextTrimmed.startsWith('#') ||
+    nextTrimmed.startsWith('//') ||
+    nextTrimmed.startsWith('@') ||
+    /^={2,}\s*.+?\s*={2,}$/.test(nextTrimmed) ||
+    /^[A-Za-z][A-Za-z0-9\s()'_-]{1,40}(?:\[[^\]]+\])?\s*:\s*$/.test(nextTrimmed) ||
+    Boolean(matchRowHeaderLine(nextTrimmed, 1)) ||
+    isFoundationLine(nextTrimmed) ||
+    Boolean(classifyMilestoneLine(nextTrimmed)) ||
+    isStandaloneColorLine(nextTrimmed) ||
+    /^(?:attach|glue|sew|pin|roll|coil)\s+.+\s+(?:to|onto|into|under)\s+/i.test(nextTrimmed)
+  ) {
+    return false;
+  }
+
+  if (hasUnclosedDelimiters(curTrimmed)) return true;
+
+  if (
+    /(?:\bin\s+each|\bof\s+(?:the\s+)?(?:last|next|rem(?:aining)?)|\bin\s+next|\b(?:to|from|through|forming|with|and|or)|,)$/i.test(
+      curTrimmed
+    )
+  ) {
+    return true;
+  }
+
+  if (curIsRow || curIsFoundation) {
+    const isStandaloneCount =
+      /^(?:\(\s*\d+\s*(?:sts?|stitches|sc|hdc|dc|tr)?\s*\)|\[\s*\d+\s*(?:sts?|stitches|sc|hdc|dc|tr)?\s*\]|\d+\s+(?:sts?|stitches|sc|hdc|dc|tr)\.?)$/i.test(
+        nextTrimmed
+      );
+    if (isStandaloneCount && extractDeclaredCount(curTrimmed).declaredCount === null) {
+      return true;
+    }
+
+    if (
+      !/[.)\]]$/.test(curTrimmed) &&
+      /^(?:of|in|to|from|and|or|around|across|times?|twice|thrice|first|last|next|rem(?:aining)?|sts?|sc|hdc|dc|tr|ch|sl\s*st|making\s+sure)\b/.test(
+        nextTrimmed
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function parsePattern(rawText: string, options: ParseOptions = {}): PatternAst {
   const dialect: CrochetDialect = options.dialect ?? 'US';
   const diagnostics: PatternDiagnostic[] = [];
@@ -1479,7 +1755,24 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     return p;
   };
 
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
+  const rawLines = rawText.replace(/\r\n/g, '\n').split('\n');
+  const logicalLines: Array<{ rawLine: string; lineNum: number }> = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const cleanedLine = rawLines[i]
+      .replace(/\s+\/\/.*$/, '')
+      .replace(/\s+#(?![0-9a-f]{3,6}\b).*$/i, '');
+    const curTrimmed = cleanedLine.trim();
+    const prevEntry = logicalLines[logicalLines.length - 1];
+    if (
+      prevEntry &&
+      curTrimmed &&
+      shouldJoinWrappedLine(prevEntry.rawLine.trim(), curTrimmed)
+    ) {
+      prevEntry.rawLine = `${prevEntry.rawLine.trimEnd()} ${curTrimmed}`;
+    } else {
+      logicalLines.push({ rawLine: cleanedLine, lineNum: i + 1 });
+    }
+  }
 
   const updatePieceTubeSeamMetadata = (piece: PieceAst | undefined, line: string): void => {
     if (!piece) return;
@@ -1503,12 +1796,8 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     }
   };
 
-  for (let idx = 0; idx < lines.length; idx++) {
-    const lineNum = idx + 1;
-    // Strip trailing inline comments ("// ..." or " # comment" that isn't a #hex color code)
-    const rawLine = lines[idx]
-      .replace(/\s+\/\/.*$/, '')
-      .replace(/\s+#(?![0-9a-f]{3,6}\b).*$/i, '');
+  for (let idx = 0; idx < logicalLines.length; idx++) {
+    const { rawLine, lineNum } = logicalLines[idx];
     const trimmed = rawLine.trim();
 
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) {
@@ -1552,20 +1841,27 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
       continue;
     }
 
-    // 3. Explicit Piece Section Headers:
-    //    "=== Shield ===" or "Sword:" or "Head [tan]:" or "Ear (make 2):"
+    // 3. Explicit or Colon-less Piece Section Headers:
+    //    "=== Shield ===", "Sword:", "Head [tan]:", "Ear (make 2):", "Body", "Ears (make 2)."
     //    Must NOT match "Row 1:", "Rnd 2:", "R3:", "CC:"!
     const bannerMatch = trimmed.match(/^={2,}\s*(?:piece\s*:\s*)?(.+?)\s*={2,}$/i);
     const colonHeaderMatch = trimmed.match(/^([A-Za-z][A-Za-z0-9\s()'_-]{1,40})(?:\[([^\]]+)\])?\s*:\s*$/);
-    if (bannerMatch || colonHeaderMatch) {
-      const rawTitle = (bannerMatch ? bannerMatch[1] : colonHeaderMatch![1]).trim();
+    const bareHeaderMatch =
+      !bannerMatch && !colonHeaderMatch
+        ? isPlausibleBarePieceHeader(trimmed, logicalLines.slice(idx + 1))
+        : null;
+    if (bannerMatch || colonHeaderMatch || bareHeaderMatch) {
+      const rawTitle = (
+        bannerMatch ? bannerMatch[1] : colonHeaderMatch ? colonHeaderMatch[1] : bareHeaderMatch!.title
+      ).trim();
       if (!/^(?:row|rnd|round|r\d+|cc|color|note|tip|border|edging)$/i.test(rawTitle)) {
-        const bracketColor = colonHeaderMatch?.[2]
-          ? resolveYarnColor(colonHeaderMatch[2], '')
+        const rawBracketColor = colonHeaderMatch?.[2] ?? bareHeaderMatch?.bracketColor;
+        const bracketColor = rawBracketColor
+          ? resolveYarnColor(rawBracketColor, '')
           : undefined;
         // Also check if banner has [color]
         const inlineBannerColorMatch = rawTitle.match(/\[([^\]]+)\]/);
-        const cleanedTitle = rawTitle.replace(/\[[^\]]+\]/g, '').trim();
+        const cleanedTitle = rawTitle.replace(/\[[^\]]+\]/g, '').replace(/\.+$/, '').trim();
         const colorHex =
           bracketColor ||
           (inlineBannerColorMatch ? resolveYarnColor(inlineBannerColorMatch[1], '') : '') ||
@@ -1653,31 +1949,16 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
       continue;
     }
 
-    // 5. Row / Round / Auto-Numbered Lines:
-    //    Examples:
-    //    - "Rnd 1: 6 sc in MR (6)"
-    //    - "Rnd 2 1sc in each stitch around (30)" (optional colon after explicit Rnd/Row/R header)
-    //    - "R2-R8: 1sc in each" or "R2-R8 1sc in each" (repeated R/Rnd/Row prefix in range)
-    //    - "Rnds 5-8: 24 sc (24)"
-    //    - "Row 3 [RS]: ch 1, turn, sc across (10)"
-    //    - "3. Chain, turn, 2 inc (4)"
-    //    - "Foundation: ch 11"
-    const rowHeaderMatch = trimmed.match(
-      /^(?:(foundation)\s*[:.-]|(rnds?|rounds?|rows?|r)\s*(\d+)(?:\s*[-–—to]+\s*(?:(?:rnds?|rounds?|rows?|r)\s*)?(\d+))?(?:\s*\([^)]*\))?(?:\s*\[(RS|WS)\])?(?:\s*[:.-]|\s+)|(\d+)(?:\s*[-–—]\s*(\d+))?\s*[.):-])\s*(.+)$/i
-    );
+    // 5. Row / Round / Auto-Numbered Lines (standard + ordinal prefixes like "1 rnd:", "2nd rnd:", "3rd to 5th rnds:"):
+    const activePieceRowFallback =
+      activePieceIndex >= 0 && pieces[activePieceIndex]
+        ? pieces[activePieceIndex].rows.length + 1
+        : 1;
+    const rowHeaderInfo = matchRowHeaderLine(trimmed, activePieceRowFallback);
 
-    if (rowHeaderMatch) {
+    if (rowHeaderInfo) {
       let piece = ensurePiece(lineNum);
-      const isFoundation = Boolean(rowHeaderMatch[1]);
-      const keyword = (rowHeaderMatch[2] ?? '').toLowerCase();
-      const startNum = isFoundation
-        ? 0
-        : Number(rowHeaderMatch[3] ?? rowHeaderMatch[6] ?? piece.rows.length + 1);
-      const endNum = isFoundation
-        ? 0
-        : Number(rowHeaderMatch[4] ?? rowHeaderMatch[7] ?? startNum);
-      const sideHint = rowHeaderMatch[5]?.toUpperCase() as 'RS' | 'WS' | undefined;
-      const rawBodyPart = rowHeaderMatch[8];
+      const { isFoundation, keyword, startNum, endNum, sideHint, rawBodyPart } = rowHeaderInfo;
 
       // Resume a paused piece when a later sub-piece finishes and numbering jumps back to `prevPieceLastRow + 1`
       if (!isFoundation && pieces.length >= 2 && piece.rows.length > 0) {
@@ -1779,15 +2060,32 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
       continue;
     }
 
-    // 5.5 Bare unnumbered foundation chain or magic ring line (e.g. "chain 30" or "ch 12, join" on line 1)
-    if (
-      /^(?:(?:ch|chain|chains|cad|cadenas)\s+\d+|\d+\s*(?:ch|chain|chains|cad|cadenas)|\d+\s*(?:sc|dc|pb)\s+in\s+(?:a\s+)?(?:magic\s+ring|mr|mc))\b/i.test(
-        trimmed
-      )
-    ) {
+    // 5.5 Bare or yarn-prefixed unnumbered foundation chain or magic ring line
+    //     e.g. "chain 30", "With MC, ch 2.", "Leaving long end for sewing, with MC, ch 6. Join with sl st..."
+    const foundationParts = stripFoundationLinePrefix(trimmed);
+    if (FOUNDATION_BODY_REGEX.test(foundationParts.rest)) {
       const piece = ensurePiece(lineNum);
-      const { cleanedBody, declaredCount } = extractDeclaredCount(trimmed);
-      const statements = parseStatementList(cleanedBody, lineNum, 0, dialect, diagnostics);
+      const statements: StatementNode[] = [];
+      if (foundationParts.colorCandidate && isYarnColorPhrase(foundationParts.colorCandidate)) {
+        const resolved = resolveYarnColor(foundationParts.colorCandidate, '');
+        if (resolved) {
+          if (piece.rows.length === 0) {
+            piece.initialColorHex = resolved;
+          } else {
+            statements.push({
+              type: 'color_op',
+              colorHex: resolved,
+              colorName: foundationParts.colorCandidate,
+              span: { line: lineNum, colStart: 1, colEnd: trimmed.length + 1 },
+            });
+          }
+        }
+      }
+      const { cleanedBody, declaredCount } = extractDeclaredCount(foundationParts.rest);
+      const bodyOffset = Math.max(0, rawLine.indexOf(foundationParts.rest));
+      statements.push(
+        ...parseStatementList(cleanedBody, lineNum, bodyOffset, dialect, diagnostics)
+      );
       if (statements.length > 0) {
         const lastRow = piece.rows[piece.rows.length - 1];
         const hasFromHookSpur = statements.some(

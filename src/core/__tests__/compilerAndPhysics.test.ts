@@ -1744,6 +1744,98 @@ Fasten off and stuff.
     expect(meanX('left_foot')).toBeLessThan(-1.5);
     expect(meanX('right_foot')).toBeGreaterThan(1.5);
   });
+
+  it('compiles and solves traditional Yarnspirations-style patterns (colon-less headers, wrapped lines, ordinal ranges, ch-2 rings, and tubular legs)', () => {
+    const syntheticPrintedPattern = `Torso
+With MC, ch 2.
+1 rnd: 6 sc in 2nd ch from hook. 6 sc.
+2nd rnd: 2 sc in each sc around. 12 sc.
+3rd to 4th rnds: 1 sc in each sc around.
+Secure safety eyes between 2nd and 3rd rnds.
+5th rnd: *1 sc in next sc. 2 sc in next sc. Rep from * around.
+18 sc.
+6th rnd: (2 sc in next sc. 1 sc in next sc) 3 times. 1 sc in each
+of last 12 sc. 21 sc.
+7th and 8th rnds: 1 sc in each sc around
+9th rnd: (1 sc in next sc. Sc2tog) twice. 1 sc in each of last
+15 sc. 19 sts.
+10th rnd: (Sc2tog) 6 times. 1 sc in each of last 7 sc. 13 sts.
+Stuff Torso.
+Fasten off, leaving a long end. Draw end tightly through
+rem sts.
+Ear Flap (make 2).
+With MC, ch 2.
+1st row: 4 sc in 2nd ch from hook.
+Fasten off, leaving a long end. Sew 1st and last sc tog, forming
+Ear Flap.
+Snout
+With MC, ch 2.
+1st rnd: 3 sc in 2nd ch from hook. Join with sl st to first sc.
+Fasten off.
+With pink yarn, embroider nose on Snout.
+Paw Tube (make 2).
+Leaving long end for sewing, with MC, ch 6. Join with sl st to
+first ch, making sure not to twist ch.
+1st rnd: Ch 1. 1 sc in each ch around. 6 sc.
+2nd rnd: 1 sc in each sc around.
+3rd rnd: (1 sc in next sc. Sc2tog) twice. 4 sc.
+4th and 5th rnds: 1 sc in each sc around.
+Fasten off.`;
+
+    const compiled = compilePattern(syntheticPrintedPattern);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.pieces.map((p) => p.name)).toEqual([
+      'Torso',
+      'Ear Flap (make 2)',
+      'Snout',
+      'Paw Tube (make 2)',
+    ]);
+
+    const torso = compiled.pieces[0];
+    expect(torso.workMode).toBe('spiral_rounds');
+    expect(torso.closedBottom).toBe(true);
+    expect(torso.stuffed).toBe(true);
+    const torsoRows = compiled.rows.filter((r) => r.pieceId === torso.id);
+    expect(torsoRows.map((r) => r.emittedStitchCount)).toEqual([
+      2, 6, 12, 12, 12, 18, 21, 21, 21, 19, 13,
+    ]);
+
+    const earFlap = compiled.pieces[1];
+    expect(earFlap.workMode).toBe('flat_rows');
+    const earRows = compiled.rows.filter((r) => r.pieceId === earFlap.id);
+    expect(earRows.map((r) => r.emittedStitchCount)).toEqual([2, 4]);
+
+    const snout = compiled.pieces[2];
+    expect(snout.workMode).toBe('joined_rounds');
+    const snoutRows = compiled.rows.filter((r) => r.pieceId === snout.id);
+    expect(snoutRows.map((r) => r.emittedStitchCount)).toEqual([2, 3]);
+
+    const pawTube = compiled.pieces[3];
+    expect(pawTube.workMode).toBe('joined_rounds');
+    expect(pawTube.closedBottom).toBe(true);
+    const pawRows = compiled.rows.filter((r) => r.pieceId === pawTube.id);
+    expect(pawRows.map((r) => r.emittedStitchCount)).toEqual([7, 6, 6, 4, 4, 4]);
+
+    const geom = solveStitchGeometry(compiled);
+    for (let i = 0; i < geom.positions.length; i++) {
+      expect(Number.isFinite(geom.positions[i])).toBe(true);
+    }
+
+    // Paw Tube (decreasing joined-round tube) must grow vertically in 3D, not flatten onto XZ plane
+    let pawMinY = Infinity;
+    let pawMaxY = -Infinity;
+    for (const id of pawTube.stitchIds) {
+      pawMinY = Math.min(pawMinY, geom.positions[id * 3 + 1]);
+      pawMaxY = Math.max(pawMaxY, geom.positions[id * 3 + 1]);
+    }
+    expect(pawMaxY - pawMinY).toBeGreaterThan(1.5);
+
+    // Syntax highlighting sanity checks for Yarnspirations tokens
+    expect(highlightPatternLine('Torso', 0)).toBeTruthy();
+    expect(highlightPatternLine('Ear Flap (make 2).', 15)).toBeTruthy();
+    expect(highlightPatternLine('With MC, ch 2.', 1)).toBeTruthy();
+    expect(highlightPatternLine('5th rnd: *1 sc in next sc. Rep from * around. 18 sc.', 6)).toBeTruthy();
+  });
 });
 
 function computeBounds(pos: Float32Array): {

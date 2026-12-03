@@ -399,12 +399,29 @@ function seedFlatPiece(
 function isFlatBotanicalOrLaceMotif(
   piece: PieceSummary,
   stitches: StitchNode[],
-  pieceRowCount: number
+  pieceRows: CompiledPattern['rows']
 ): boolean {
   if (piece.stuffed || piece.workMode === 'flat_rows') return false;
   if (piece.stitchIds.some((id) => stitches[id].anchors[0]?.site === 'blo')) return false;
-  if (piece.workMode === 'joined_rounds') return true;
-  if (pieceRowCount <= 4 && !piece.stitchIds.some((id) => stitches[id].anchors.length > 1)) {
+  if (piece.stitchIds.some((id) => stitches[id].anchors.length > 1)) return false;
+  const pieceRowCount = pieceRows.length;
+  if (piece.workMode === 'joined_rounds') {
+    if (pieceRowCount <= 2) return true;
+    const hasTallOrSpace = piece.stitchIds.some((id) => {
+      const st = stitches[id];
+      return st.kind === 'dc' || st.kind === 'tr' || st.chainSpaceId !== undefined;
+    });
+    if (hasTallOrSpace) return true;
+    const workedRows = pieceRows.filter((r) => r.emittedStitchCount > 0);
+    if (
+      workedRows.length >= 2 &&
+      workedRows[workedRows.length - 1].emittedStitchCount > workedRows[0].emittedStitchCount
+    ) {
+      return true;
+    }
+    return false;
+  }
+  if (pieceRowCount <= 4) {
     const hasTall = piece.stitchIds.some(
       (id) => stitches[id].kind === 'dc' || stitches[id].kind === 'tr'
     );
@@ -461,6 +478,15 @@ function seedRoundPiece(
     ? (Math.max(1, usableOvalChains.length - 1) * 0.92) / 2
     : 0;
 
+  const isCh2MagicRing =
+    foundationChains.length > 0 &&
+    foundationChains.filter((id) => !stitches[id].isTurningChain).length === 1 &&
+    piece.stitchIds.some((id) =>
+      stitches[id].anchors.some(
+        (a) => a.site === 'ring_center' && foundationChains.includes(a.targetStitchId)
+      )
+    );
+
   if (isOvalFoundation) {
     for (let k = 0; k < usableOvalChains.length; k++) {
       const cid = usableOvalChains[k];
@@ -473,6 +499,14 @@ function seedRoundPiece(
       pos[sid * 3 + 1] = 0.05;
       pos[sid * 3 + 2] = 0.25;
     }
+  } else if (isCh2MagicRing) {
+    for (const cid of foundationChains) {
+      const isTurn = stitches[cid].isTurningChain;
+      pos[cid * 3] = isTurn ? 0.15 : 0;
+      pos[cid * 3 + 1] = isTurn ? 0.05 : 0;
+      pos[cid * 3 + 2] = 0;
+    }
+    prevRadius = 0.25;
   } else if (foundationChains.length > 0) {
     // Circular or auto-inferred foundation chain ring (e.g. "chain 30", "1. 28 sc (28)", or "11. Make 12 sc in each leg for a total of 24 sc (24)"):
     // seed the foundation chains around their own full 360-degree circle at Y = 0 so they never mix into Row 1's worked `sc` circle!
@@ -492,7 +526,7 @@ function seedRoundPiece(
     prevRadius = fRad;
   }
 
-  const isFlatJoinedMotif = isFlatBotanicalOrLaceMotif(piece, stitches, pieceRows.length);
+  const isFlatJoinedMotif = isFlatBotanicalOrLaceMotif(piece, stitches, pieceRows);
 
   // Detect non-oval, non-flat-motif round pieces with mid-round chain spurs (e.g. stingray wings)
   // or repeated bilateral clustered increases so we preserve their 3D silhouette instead of forcing a uniform circle.
@@ -606,7 +640,12 @@ function seedRoundPiece(
       }
     }
 
-    if (ringIds.length === 0) continue;
+    if (ringIds.length === 0) {
+      if (turningIds.length > 0 && foundationChains.length > 0) {
+        placeRoundTurningStitches(turningIds, foundationChains, stitches, pos);
+      }
+      continue;
+    }
 
     // Close the round perimeter in XPBD! When a round finishes, stitch `ringIds[n-1]` sits immediately next to
     // stitch `ringIds[0]` of the same round (or the first stitch of the next spiral round), so without a ring-closure
@@ -653,9 +692,14 @@ function seedRoundPiece(
       ringIds.some((id) => foundationChains.includes(stitches[id].anchors[0]?.targetStitchId ?? -1));
 
     if (rIdx === 0 || (rIdx === 1 && pieceRows[0].emittedStitchCount === 0) || isFirstRoundAfterFoundationChain) {
-      // First real round around Magic Ring, Oval spine, or circular foundation chain
+      // First real round around Magic Ring, ch-2 center, Oval spine, or circular foundation chain
       targetRadius = Math.max(0.55, rawTargetRadius);
-      deltaY = isFirstRoundAfterFoundationChain && !isOvalFoundation ? avgHeight * 0.92 : isFlatJoinedMotif ? 0 : 0.08;
+      deltaY =
+        isFirstRoundAfterFoundationChain && !isOvalFoundation && !isCh2MagicRing
+          ? avgHeight * 0.92
+          : isFlatJoinedMotif
+            ? 0
+            : 0.08;
     } else if (isMultiPartJoinRound) {
       // Multi-part join round (e.g. joining toes or tail feathers into a single wider round)
       targetRadius = rawTargetRadius;
@@ -2109,8 +2153,8 @@ function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): 
   const cinchCrownThresholdByPiece = new Map<string, number>();
 
   for (const p of pieces) {
-    const pieceRowCount = rows.filter((r) => r.pieceId === p.id).length;
-    const isFlatJoined = isFlatBotanicalOrLaceMotif(p, stitches, pieceRowCount);
+    const pieceRows = rows.filter((r) => r.pieceId === p.id);
+    const isFlatJoined = isFlatBotanicalOrLaceMotif(p, stitches, pieceRows);
     const hasDecreases = p.stitchIds.some((id) => stitches[id].anchors.length > 1);
     if (
       isFlatJoined ||
@@ -2206,7 +2250,8 @@ function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): 
           !st.isTurningChain &&
           anc.site !== 'ring_center' &&
           anc.site !== 'row_end_post' &&
-          parentSt.rowNumber < st.rowNumber;
+          (parentSt.rowNumber < st.rowNumber ||
+            (parentSt.kind === 'ch' && parentSt.anchors.length === 0 && st.kind !== 'ch'));
         constraints.push({
           a: anc.targetStitchId,
           b: st.id,
