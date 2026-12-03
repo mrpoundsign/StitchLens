@@ -254,7 +254,10 @@ function stripInlineParentheticalNotes(input: string): string {
  * without stripping repeat groups like "(sc, inc) x 6".
  */
 function extractDeclaredCount(body: string): { cleanedBody: string; declaredCount: number | null } {
-  const trimmed = body.trimEnd();
+  const trimmed = body
+    .trimEnd()
+    .replace(/(?:\s*\((?:photo|pic|image|fig|step|see\s+photo)[^)]*\))+$/i, '')
+    .trimEnd();
   // Case 1: trailing (18) or [18 sts]
   const parenMatch = trimmed.match(/^(.*?)(?:\(\s*(\d+)\s*(?:sts?|stitches)?\s*\)|\[\s*(\d+)\s*(?:sts?|stitches)?\s*\])$/i);
   if (parenMatch) {
@@ -439,7 +442,13 @@ function parseAssemblyDirective(
 
 function parseTargetSuffix(
   clause: string
-): { core: string; target: TargetMode; siteOverride?: AttachmentSite } {
+): {
+  core: string;
+  target: TargetMode;
+  siteOverride?: AttachmentSite;
+  fanOverride?: number;
+  subPartRef?: string;
+} {
   let working = clause.trim();
   let siteOverride: AttachmentSite | undefined;
 
@@ -507,15 +516,19 @@ function parseTargetSuffix(
     return { core, target: { kind: 'from_hook', offset }, siteOverride };
   }
 
-  // Previous-round stitch target: "in the 8th stitch of the last round", "into 20th st of previous rnd"
+  // Previous-round stitch target: "in the 8th stitch of the last round", "in the 2nd stitch of round 2"
   const prevRoundStitchMatch = working.match(
-    /\b(?:in|into|en)\s+(?:the\s+)?(\d+)(?:st|nd|rd|th)?\s*(?:sts?|stitch(?:es)?)\s+of\s+(?:the\s+)?(?:last|previous|prev)\s+(?:rnd|round|row)\b/i
+    /\b(?:in|into|en)\s+(?:the\s+)?(\d+)(?:st|nd|rd|th)?\s*(?:sts?|stitch(?:es)?)\s+of\s+(?:the\s+)?(?:(?:last|previous|prev)\s+(?:rnd|round|row)|(?:rnd|round|row)\s*(\d+))\b/i
   );
   if (prevRoundStitchMatch) {
     const core = working.slice(0, prevRoundStitchMatch.index).trim();
     return {
       core,
-      target: { kind: 'prev_round_stitch', stitchIndex: Number(prevRoundStitchMatch[1]) },
+      target: {
+        kind: 'prev_round_stitch',
+        stitchIndex: Number(prevRoundStitchMatch[1]),
+        roundNumber: prevRoundStitchMatch[2] ? Number(prevRoundStitchMatch[2]) : undefined,
+      },
       siteOverride,
     };
   }
@@ -529,14 +542,50 @@ function parseTargetSuffix(
     return { core, target: { kind: 'chain_space' }, siteOverride };
   }
 
-  // "in next N sts / chs" or "in all N st" -> expands count if core didn't specify a count (or specified 1)!
+  // Optional multi-part prong qualifier: e.g. "on the third toe", "on the big feather part", "of leg 2"
+  let subPartRef: string | undefined;
+  const subPartMatch = working.match(
+    /\s+(?:on|of|from)\s+(?:the\s+)?(((?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|big|small|large|medium|left|right|middle|center|main|tall|short|long|outer|inner)\s+[a-z]+(?:\s+[a-z]+){0,3})|(?:[a-z]+\s+#?\d+))(?:\s+(?:part|piece|section))?$/i
+  );
+  if (subPartMatch && subPartMatch.index !== undefined) {
+    const candidate = subPartMatch[1].trim();
+    if (
+      !/\b(?:round|rnd|row|ch(?:ain)?|st(?:itch)?|ring|loop|hook)\b/i.test(candidate) &&
+      !/\bside$/i.test(candidate)
+    ) {
+      subPartRef = candidate;
+      working = working.slice(0, subPartMatch.index).trim();
+    }
+  }
+
+  // "in next N sts / chs" or "in all N st" or "2 hdc in next 2 st" -> expands count & optional per-parent fan!
   const inNextCountMatch = working.match(
-    /\b(?:in|en)\s+(?:(?:the\s+)?(?:next|all|remaining|last|first)|each\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+)?)\s*(\d+)\s*(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)\b/i
+    /\b(?:in|en)\s+(?:(?:the\s+)?(next|all|remaining|last|first)|(each)\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+)?)\s*(\d+)\s*(?:(?:ch(?:ain)?|cad)\s+)?(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)\b/i
   );
   if (inNextCountMatch) {
-    const n = Number(inNextCountMatch[1]);
+    const qualifier = (inNextCountMatch[1] ?? inNextCountMatch[2] ?? '').toLowerCase();
+    const n = Number(inNextCountMatch[3]);
     let core = working.slice(0, inNextCountMatch.index).trim();
-    if (/^1\s*(?=[a-z])/i.test(core)) {
+    const leadMatch = core.match(/^(\d+)\s+([a-z].*)$/i);
+    if (leadMatch) {
+      const leadNum = Number(leadMatch[1]);
+      if (leadNum === 1) {
+        core = `${n} ${leadMatch[2].trim()}`;
+      } else if (
+        leadNum >= 2 &&
+        leadNum <= 6 &&
+        (qualifier === 'next' || qualifier === 'each') &&
+        (leadNum !== n || leadNum === 2)
+      ) {
+        return {
+          core: `${n} ${leadMatch[2].trim()}`,
+          target: { kind: 'next_each' },
+          siteOverride,
+          fanOverride: leadNum,
+          subPartRef,
+        };
+      }
+    } else if (/^1\s*(?=[a-z])/i.test(core)) {
       core = core.replace(/^1\s*/, `${n} `).trim();
     } else if (!/^\d+/.test(core)) {
       core = `${n} ${core}`;
@@ -545,6 +594,7 @@ function parseTargetSuffix(
       core,
       target: { kind: 'next_each' },
       siteOverride,
+      subPartRef,
     };
   }
 
@@ -558,9 +608,9 @@ function parseTargetSuffix(
     const leadingNum = core.match(/^(\d+)\b/);
     const isMulti = leadingNum && Number(leadingNum[1]) > 1;
     if (isMulti || /same|last|mismo|último|ultimo|sc|dc|pb|single|double|punto\s+bajo/.test(whichWord)) {
-      return { core, target: { kind: 'same_stitch' }, siteOverride };
+      return { core, target: { kind: 'same_stitch' }, siteOverride, subPartRef };
     }
-    return { core, target: { kind: 'next_each' }, siteOverride };
+    return { core, target: { kind: 'next_each' }, siteOverride, subPartRef };
   }
 
   // "in each st around / across / to end", "in all sts", "in each", or trailing "around / across"
@@ -575,14 +625,14 @@ function parseTargetSuffix(
       core = core.replace(/^1\s*/, '').trim();
     }
     if (core.length > 0 && !/^\d+/.test(core)) {
-      return { core, target: { kind: 'all_remaining' }, siteOverride };
+      return { core, target: { kind: 'all_remaining' }, siteOverride, subPartRef };
     }
     if (core.length > 0) {
-      return { core, target: { kind: 'next_each' }, siteOverride };
+      return { core, target: { kind: 'next_each' }, siteOverride, subPartRef };
     }
   }
 
-  return { core: working, target: { kind: 'next_each' }, siteOverride };
+  return { core: working, target: { kind: 'next_each' }, siteOverride, subPartRef };
 }
 
 function parseStatementList(
@@ -719,7 +769,7 @@ function parseStatementList(
       let sharedTarget: TargetMode | undefined;
 
       const multMatch = suffix.match(
-        /^(?:[x×*]\s*(\d+)|(\d+)\s*(?:times?\b|[x×]\b)|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
+        /^(?:[x×*]\s*(\d+)|(\d+)\s*(?:times?\b|[x×]\b)|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)(?:\s*(?:times?|sts?|stitches))?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
       );
       if (multMatch) {
         times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
@@ -757,7 +807,7 @@ function parseStatementList(
       let times: number | 'around_or_end' = 'around_or_end';
       let leaveUnworked = 0;
       const multMatch = suffix.match(
-        /(?:[x×*]\s*(\d+)|(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
+        /(?:[x×*]\s*(\d+)|(\d+)\s*times?\b|rep(?:eat)?(?:\s+(?:this|that|it|from\s+\*))?\s*(?:[x×*]\s*)?(\d+)(?:\s*(?:times?|sts?|stitches))?\b|rep(?:eat)?(?:\s+(?:this|that|it))?\s*[x×*]\s*(\d+)\b)/i
       );
       if (multMatch) {
         times = Number(multMatch[1] ?? multMatch[2] ?? multMatch[3] ?? multMatch[4]);
@@ -797,6 +847,44 @@ function parseStatementList(
         );
         if (probeStmts.length > 0 && probeDiags.length === 0) {
           statements.push(...probeStmts);
+          continue;
+        }
+      }
+    }
+
+    // 4.6 Plus-separated shared-target clusters: e.g. "hdc + 2 dc + trc + 2 dc + hdc in next st"
+    if (rawClause.includes('+')) {
+      const { core, target, siteOverride } = parseTargetSuffix(rawClause);
+      const plusParts = core
+        .split(/\s*\+\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (plusParts.length >= 2) {
+        const clusterBody: StatementNode[] = [];
+        const probeDiags: PatternDiagnostic[] = [];
+        for (const pPart of plusParts) {
+          clusterBody.push(
+            ...parseStatementList(pPart, lineNum, span.colStart, dialect, probeDiags)
+          );
+        }
+        if (clusterBody.length >= 2 && probeDiags.length === 0) {
+          if (siteOverride) {
+            for (const node of clusterBody) {
+              if (node.type === 'stitch_op') node.site = siteOverride;
+            }
+          }
+          const sharedTarget: TargetMode =
+            target.kind === 'chain_space' || target.kind === 'magic_ring'
+              ? target
+              : { kind: 'same_stitch' };
+          statements.push({
+            type: 'repeat_op',
+            body: clusterBody,
+            times: 1,
+            leaveUnworked: 0,
+            sharedTarget,
+            span,
+          });
           continue;
         }
       }
@@ -926,7 +1014,7 @@ function parseStatementList(
       }
 
       // Parse target suffix ("in MR", "in 2nd ch from hook", "in ch-2 sp", "in same st", "around")
-      const { core, target, siteOverride } = parseTargetSuffix(part);
+      const { core, target, siteOverride, fanOverride, subPartRef } = parseTargetSuffix(part);
       part = core.trim();
       if (target.kind === 'from_hook' && part === '') {
         statements.push({ type: 'from_hook_op', offset: target.offset, span });
@@ -1002,6 +1090,7 @@ function parseStatementList(
           fanPerParent: 2,
           site: target.kind === 'chain_space' ? 'chain_space' : site,
           target,
+          subPartRef,
           span,
         });
         continue;
@@ -1032,6 +1121,7 @@ function parseStatementList(
           fanPerParent: 1,
           site,
           target,
+          subPartRef,
           span,
         });
         continue;
@@ -1115,9 +1205,10 @@ function parseStatementList(
             mapped === 'ch' || mapped === 'magic_ring' || target.kind === 'prev_round_stitch'
               ? 0
               : 1,
-          fanPerParent: 1,
+          fanPerParent: fanOverride ?? 1,
           site: finalSite,
           target,
+          subPartRef,
           span,
         });
         continue;
@@ -1592,6 +1683,43 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
         sourceLine: lineNum,
         afterRowIndex: piece.rows.length - 1,
       });
+    }
+  }
+
+  // Prune empty 0-row container headers (e.g. "Tail Feather:" immediately before "Big Feather:")
+  if (pieces.length > 1) {
+    const nonEmptyPieces: PieceAst[] = [];
+    const orphanedAnnotations: PieceAst['annotations'] = [];
+    for (const p of pieces) {
+      if (p.rows.length === 0) {
+        orphanedAnnotations.push(...p.annotations);
+        continue;
+      }
+      if (orphanedAnnotations.length > 0) {
+        p.annotations.unshift(
+          ...orphanedAnnotations.map((a) => ({
+            ...a,
+            pieceId: p.id,
+            afterRowIndex: -1,
+          }))
+        );
+        orphanedAnnotations.length = 0;
+      }
+      nonEmptyPieces.push(p);
+    }
+    if (orphanedAnnotations.length > 0 && nonEmptyPieces.length > 0) {
+      const last = nonEmptyPieces[nonEmptyPieces.length - 1];
+      const lastRowIdx = last.rows.length - 1;
+      last.annotations.push(
+        ...orphanedAnnotations.map((a) => ({
+          ...a,
+          pieceId: last.id,
+          afterRowIndex: lastRowIdx,
+        }))
+      );
+    }
+    if (nonEmptyPieces.length > 0) {
+      pieces.splice(0, pieces.length, ...nonEmptyPieces);
     }
   }
 

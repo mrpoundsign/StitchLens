@@ -72,6 +72,7 @@ export interface StitchNode {
   prevStitchId: number | null;
   anchors: StitchAnchor[];
   chainSpaceId?: number;
+  subPartIndex?: number;
   bulgeBias?: number;
   sourceSpan: SourceSpan;
 }
@@ -104,6 +105,7 @@ export interface PieceSummary {
   workMode: PieceWorkMode;
   stuffed: boolean;
   closedBottom: boolean;
+  multiProngCount?: number;
   stitchIds: number[];
   defaultOffset: [number, number, number];
   defaultRotation: [number, number, number];

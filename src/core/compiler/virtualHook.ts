@@ -30,6 +30,7 @@ interface SpiralTarget {
 
 class PieceCompiler {
   private piece: PieceAst;
+  private allPieceAsts: PieceAst[];
   private stitches: StitchNode[];
   private rows: RowSummary[];
   private chainSpaces: ChainSpaceGroup[];
@@ -41,17 +42,21 @@ class PieceCompiler {
   private activeColorHex: string;
   private prevStitchId: number | null = null;
   private closedBottom = false;
+  private pieceStartGlobalIdx = 0;
 
   // Spiral / Joined round state
   private magicRingId: number | null = null;
   private isJoinedChainRing = false;
   private ringClusterCursor = 0;
   private spiralQueue: SpiralTarget[] = [];
+  private currentRoundQueue: SpiralTarget[] = [];
   private lastMidRowChainIds: number[] = [];
   private spurReturnQueue: SpiralTarget[] = [];
   private currentRoundFirstStitchId: number | null = null;
   private prevChainSpaces: ChainSpaceGroup[] = [];
   private currentRowChainSpaces: ChainSpaceGroup[] = [];
+  private multiProngCount = 0;
+  private activeProngQueues = new Map<string, SpiralTarget[]>();
 
   // Flat-row spliced boundary state (Left-to-Right in RS space)
   private flatBoundary: FlatBoundarySlot[] = [];
@@ -68,9 +73,11 @@ class PieceCompiler {
     rows: RowSummary[],
     chainSpaces: ChainSpaceGroup[],
     annotations: MilestoneAnnotation[],
-    diagnostics: PatternDiagnostic[]
+    diagnostics: PatternDiagnostic[],
+    allPieceAsts: PieceAst[] = []
   ) {
     this.piece = piece;
+    this.allPieceAsts = allPieceAsts;
     this.stitches = stitches;
     this.rows = rows;
     this.chainSpaces = chainSpaces;
@@ -80,8 +87,13 @@ class PieceCompiler {
       piece.initialColorHex ?? DEFAULT_PIECE_PALETTE[pieceIndex % DEFAULT_PIECE_PALETTE.length];
   }
 
+  public getSpiralQueue(): SpiralTarget[] {
+    return [...this.spiralQueue];
+  }
+
   public compile(pieceIndex: number): PieceSummary {
     const startGlobalIdx = this.stitches.length;
+    this.pieceStartGlobalIdx = startGlobalIdx;
 
     // Emit annotations that appear before any row
     this.flushAnnotationsForRow(-1);
@@ -100,7 +112,10 @@ class PieceCompiler {
     const hasDecreases = stitchIds.some((id) => this.stitches[id].anchors.length > 1);
     const inferredStuffed =
       this.piece.stuffedOverride ??
-      (this.workMode === 'spiral_rounds' && this.piece.rows.length >= 4 && hasDecreases);
+      (this.workMode === 'spiral_rounds' &&
+        this.piece.rows.length >= 4 &&
+        hasDecreases &&
+        this.multiProngCount < 2);
 
     // Default 3D kit-grid spatial offset (4 columns per row) if multiple pieces exist and aren't attached
     const gridCol = pieceIndex % 4;
@@ -119,6 +134,7 @@ class PieceCompiler {
       workMode: this.workMode === 'unknown' ? 'flat_rows' : this.workMode,
       stuffed: inferredStuffed,
       closedBottom: this.closedBottom,
+      multiProngCount: this.multiProngCount >= 2 ? this.multiProngCount : undefined,
       stitchIds,
       defaultOffset,
       defaultRotation,
@@ -286,6 +302,208 @@ class PieceCompiler {
     this.hasWorkedInCurrentFlatPass = false;
   }
 
+  private normalizeSubPartKey(ref: string): string {
+    const cleaned = ref
+      .toLowerCase()
+      .trim()
+      .replace(/\b(?:part|piece|section|segment)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const ordMap: Record<string, string> = {
+      first: '1',
+      '1st': '1',
+      second: '2',
+      '2nd': '2',
+      third: '3',
+      '3rd': '3',
+      fourth: '4',
+      '4th': '4',
+      fifth: '5',
+      '5th': '5',
+    };
+    const tokens = cleaned.split(' ').filter(Boolean);
+    let ord: string | null = null;
+    for (const t of tokens) {
+      if (ordMap[t]) {
+        ord = ordMap[t];
+        break;
+      }
+      const numMatch = t.match(/^#?(\d+)$/);
+      if (numMatch) {
+        ord = numMatch[1];
+        break;
+      }
+    }
+    if (ord) {
+      const sizeWords = new Set(['small', 'big', 'large', 'medium', 'tiny', 'little']);
+      const nounTokens = tokens.filter(
+        (t) => !ordMap[t] && !/^#?\d+$/.test(t) && !sizeWords.has(t)
+      );
+      const noun = nounTokens[nounTokens.length - 1] ?? 'prong';
+      return `${ord}:${noun}`;
+    }
+    return cleaned;
+  }
+
+  private collectSubPartVisits(
+    stmts: StatementNode[]
+  ): Array<{ key: string; rawRef: string; consumeCount: number }> {
+    const out: Array<{ key: string; rawRef: string; consumeCount: number }> = [];
+    for (const stmt of stmts) {
+      if (stmt.type === 'stitch_op' && stmt.subPartRef) {
+        const consumeCount =
+          stmt.target.kind === 'same_stitch'
+            ? 1
+            : Math.max(1, stmt.count * stmt.consumePerStitch);
+        out.push({
+          key: this.normalizeSubPartKey(stmt.subPartRef),
+          rawRef: stmt.subPartRef,
+          consumeCount,
+        });
+      } else if (stmt.type === 'repeat_op') {
+        const reps = typeof stmt.times === 'number' ? stmt.times : 1;
+        for (let r = 0; r < reps; r++) {
+          out.push(...this.collectSubPartVisits(stmt.body));
+        }
+      }
+    }
+    return out;
+  }
+
+  private findSiblingProngRows(rawRefs: string[], neededCount: number, rIdx: number): RowAst[] {
+    const fallbackRows = this.piece.rows.slice(0, rIdx);
+    const cleanedRefs = rawRefs.map((r) =>
+      r
+        .toLowerCase()
+        .replace(/\b(?:part|piece|section|segment)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    );
+    for (const cand of this.allPieceAsts) {
+      if (cand.id === this.piece.id || cand.rows.length === 0) continue;
+      const candClean = cand.name
+        .toLowerCase()
+        .replace(/\b\d+\s*x\b|\b(?:part|piece|section|segment)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!candClean) continue;
+      const nameMatches = cleanedRefs.some((ref) => ref === candClean || ref.includes(candClean));
+      if (!nameMatches) continue;
+      const lastNonEmpty = [...cand.rows]
+        .reverse()
+        .find((r) => !this.hasOnlyColorChange(r.statements));
+      if (
+        lastNonEmpty?.declaredCount === neededCount ||
+        neededCount !== this.spiralQueue.length
+      ) {
+        return cand.rows;
+      }
+    }
+    return fallbackRows;
+  }
+
+  private maybePrepareMultiProngJoin(rowAst: RowAst, rIdx: number): void {
+    this.activeProngQueues.clear();
+    if (
+      rIdx === 0 ||
+      this.multiProngCount >= 2 ||
+      (this.workMode !== 'spiral_rounds' && this.workMode !== 'joined_rounds') ||
+      this.spiralQueue.length === 0
+    ) {
+      return;
+    }
+
+    const visits = this.collectSubPartVisits(rowAst.statements);
+    if (visits.length < 2) return;
+
+    const totalParentsNeeded = this.estimateParentsNeeded(rowAst.statements);
+    if (totalParentsNeeded <= this.spiralQueue.length) return;
+
+    const keysInVisitOrder: string[] = [];
+    const rawRefsByKey = new Map<string, string[]>();
+    const neededCountByKey = new Map<string, number>();
+
+    for (const v of visits) {
+      if (!rawRefsByKey.has(v.key)) {
+        keysInVisitOrder.push(v.key);
+        rawRefsByKey.set(v.key, []);
+        neededCountByKey.set(v.key, 0);
+      }
+      rawRefsByKey.get(v.key)!.push(v.rawRef);
+      neededCountByKey.set(v.key, (neededCountByKey.get(v.key) ?? 0) + v.consumeCount);
+    }
+
+    if (keysInVisitOrder.length < 2) return;
+
+    // Tag all stitches compiled so far on this piece as prong 0 (active prong on the hook)
+    for (let i = this.pieceStartGlobalIdx; i < this.stitches.length; i++) {
+      this.stitches[i].subPartIndex = 0;
+    }
+    this.activeProngQueues.set(keysInVisitOrder[0], [...this.spiralQueue]);
+
+    const hookPrevStitchId = this.prevStitchId;
+    for (let pIdx = 1; pIdx < keysInVisitOrder.length; pIdx++) {
+      const key = keysInVisitOrder[pIdx];
+      const prongRows = this.findSiblingProngRows(
+        rawRefsByKey.get(key) ?? [],
+        neededCountByKey.get(key) ?? this.spiralQueue.length,
+        rIdx
+      );
+
+      const tempStitches: StitchNode[] = [];
+      const tempRows: RowSummary[] = [];
+      const tempChainSpaces: ChainSpaceGroup[] = [];
+      const tempAnnotations: MilestoneAnnotation[] = [];
+      const tempDiagnostics: PatternDiagnostic[] = [];
+      const siblingAst: PieceAst = {
+        id: this.piece.id,
+        name: this.piece.name,
+        sourceLine: this.piece.sourceLine,
+        initialColorHex: this.activeColorHex,
+        rows: prongRows,
+        annotations: [],
+      };
+      const subCompiler = new PieceCompiler(
+        siblingAst,
+        0,
+        tempStitches,
+        tempRows,
+        tempChainSpaces,
+        tempAnnotations,
+        tempDiagnostics,
+        []
+      );
+      subCompiler.compile(0);
+
+      const idOffset = this.stitches.length;
+      for (const st of tempStitches) {
+        this.stitches.push({
+          ...st,
+          id: st.id + idOffset,
+          pieceId: this.piece.id,
+          subPartIndex: pIdx,
+          prevStitchId: st.prevStitchId !== null ? st.prevStitchId + idOffset : null,
+          anchors: st.anchors.map((a) => ({
+            ...a,
+            targetStitchId: a.targetStitchId + idOffset,
+          })),
+        });
+      }
+
+      this.activeProngQueues.set(
+        key,
+        subCompiler.getSpiralQueue().map((q) => ({
+          stitchId: q.stitchId + idOffset,
+          site: q.site,
+        }))
+      );
+    }
+
+    this.prevStitchId = hookPrevStitchId;
+    this.spiralQueue = [];
+    this.multiProngCount = keysInVisitOrder.length;
+  }
+
   private compileRow(rowAst: RowAst, rIdx: number): void {
     if (this.hasOnlyColorChange(rowAst.statements)) {
       for (const s of rowAst.statements) {
@@ -306,6 +524,7 @@ class PieceCompiler {
     if (rowAst.sideHint === 'RS') this.isRightSide = true;
     if (rowAst.sideHint === 'WS') this.isRightSide = false;
 
+    this.maybePrepareMultiProngJoin(rowAst, rIdx);
     const rowFirstGlobalIdx = this.stitches.length;
     let implicitTurnTriggered = false;
 
@@ -379,6 +598,7 @@ class PieceCompiler {
       this.currentRowChainSpaces = [];
     }
     this.currentRoundFirstStitchId = null;
+    this.currentRoundQueue = [];
     this.lastMidRowChainIds = [];
     this.spurReturnQueue = [];
 
@@ -387,6 +607,7 @@ class PieceCompiler {
       rowSourceLine: rowAst.sourceLine,
       workedCount: 0, // Non-turning stitches
       nonChainWorkedCount: 0,
+      structuralAnchorCount: 0,
       hasAnchoredInRow: false,
       rowLoopMode: 'both_loops' as AttachmentSite,
       emittedRowIds: [] as number[],
@@ -394,6 +615,15 @@ class PieceCompiler {
     };
 
     this.executeStatements(rowAst.statements, state);
+    this.activeProngQueues.clear();
+
+    if (
+      (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
+      this.currentRoundQueue.length > 0
+    ) {
+      this.spiralQueue.push(...this.currentRoundQueue);
+      this.currentRoundQueue = [];
+    }
 
     // Record left & right edge stitches for flat rows (used by Perimeter Border Walker!)
     if (this.workMode === 'flat_rows' && state.emittedRowIds.length > 0 && !state.isBorderRow) {
@@ -429,8 +659,25 @@ class PieceCompiler {
           .some((s) => s.isTurningChain);
         const matchesWithTurningPost =
           hasTallTurningChain && rowAst.declaredCount === state.workedCount + 1;
+        const matchesWithStructuralAnchors =
+          state.structuralAnchorCount > 0 &&
+          rowAst.declaredCount === state.nonChainWorkedCount + state.structuralAnchorCount;
+        const lastEmittedId =
+          state.emittedRowIds.length > 1
+            ? state.emittedRowIds[state.emittedRowIds.length - 1]
+            : undefined;
+        const matchesWithoutClosingSlSt =
+          lastEmittedId !== undefined &&
+          this.stitches[lastEmittedId]?.kind === 'sl_st' &&
+          rowAst.declaredCount === state.workedCount - 1;
 
-        if (!matchesTotal && !matchesNonChain && !matchesWithTurningPost) {
+        if (
+          !matchesTotal &&
+          !matchesNonChain &&
+          !matchesWithTurningPost &&
+          !matchesWithStructuralAnchors &&
+          !matchesWithoutClosingSlSt
+        ) {
           this.diagnostics.push({
             severity: 'error',
             line: rowAst.sourceLine,
@@ -470,18 +717,26 @@ class PieceCompiler {
       : Math.max(0, this.flatCursor + 1);
   }
 
-  private consumeParentTarget(preferredSite: AttachmentSite): StitchAnchor[] {
+  private consumeParentTarget(preferredSite: AttachmentSite, subPartRef?: string): StitchAnchor[] {
     if (this.spurReturnQueue.length > 0) {
       const next = this.spurReturnQueue.shift()!;
       const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
       return [{ targetStitchId: next.stitchId, site }];
     }
+    if (this.activeProngQueues.size > 0 && subPartRef) {
+      const key = this.normalizeSubPartKey(subPartRef);
+      const q = this.activeProngQueues.get(key);
+      if (q && q.length > 0) {
+        const next = q.shift()!;
+        const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
+        return [{ targetStitchId: next.stitchId, site }];
+      }
+    }
     if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
       const next = this.spiralQueue.shift();
       if (!next) {
-        // Fallback to previous stitch if user wrote more stitches than parent round had
-        const fallbackId = Math.max(0, this.stitches.length - 1);
-        return [{ targetStitchId: fallbackId, site: preferredSite }];
+        // Previous round exhausted (e.g., multi-part join round connecting sub-parts): leave unanchored instead of self-anchoring
+        return [];
       }
       const site = preferredSite !== 'both_loops' ? preferredSite : next.site;
       return [{ targetStitchId: next.stitchId, site }];
@@ -540,6 +795,7 @@ class PieceCompiler {
       rowSourceLine: number;
       workedCount: number;
       nonChainWorkedCount: number;
+      structuralAnchorCount: number;
       hasAnchoredInRow: boolean;
       rowLoopMode: AttachmentSite;
       emittedRowIds: number[];
@@ -563,6 +819,15 @@ class PieceCompiler {
         }
 
         case 'turn_op': {
+          const nextAfterTurn = stmts[i + 1];
+          const isMidRoundSpurTurn =
+            (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
+            this.lastMidRowChainIds.length > 0 &&
+            (nextAfterTurn?.type === 'from_hook_op' ||
+              (nextAfterTurn?.type === 'stitch_op' && nextAfterTurn.target.kind === 'from_hook'));
+          if (isMidRoundSpurTurn) {
+            break;
+          }
           this.executeTurn(
             stmt.span,
             state.rowNumber,
@@ -624,7 +889,7 @@ class PieceCompiler {
           }
           // Followed by all top-side stitches emitted so far in Row 1!
           for (const sid of state.emittedRowIds) {
-            this.spiralQueue.push({ stitchId: sid, site: 'both_loops' });
+            this.currentRoundQueue.push({ stitchId: sid, site: 'both_loops' });
           }
           break;
         }
@@ -722,9 +987,9 @@ class PieceCompiler {
       for (const sid of skippedIds) {
         this.stitches[sid].isTurningChain = true;
         this.stitches[sid].label = 'spur turning ch';
-        const qIdx = this.spiralQueue.findIndex((q) => q.stitchId === sid);
+        const qIdx = this.currentRoundQueue.findIndex((q) => q.stitchId === sid);
         if (qIdx >= 0) {
-          this.spiralQueue.splice(qIdx, 1);
+          this.currentRoundQueue.splice(qIdx, 1);
         }
         const eIdx = state.emittedRowIds.indexOf(sid);
         if (eIdx >= 0) {
@@ -746,7 +1011,7 @@ class PieceCompiler {
       );
 
       for (const uid of usableIds) {
-        const qEntry = this.spiralQueue.find((q) => q.stitchId === uid);
+        const qEntry = this.currentRoundQueue.find((q) => q.stitchId === uid);
         if (qEntry) {
           qEntry.site = 'chain_underside';
         }
@@ -791,7 +1056,11 @@ class PieceCompiler {
     }
   }
 
-  private resolveSharedTargetAnchor(target: TargetMode, defaultSite: AttachmentSite): StitchAnchor[] {
+  private resolveSharedTargetAnchor(
+    target: TargetMode,
+    defaultSite: AttachmentSite,
+    subPartRef?: string
+  ): StitchAnchor[] {
     if (target.kind === 'chain_space') {
       const sp = this.prevChainSpaces.shift();
       if (sp && sp.chainStitchIds.length > 0) {
@@ -817,7 +1086,7 @@ class PieceCompiler {
       return [{ targetStitchId: this.magicRingId, site: 'ring_center' }];
     }
     // Consume 1 parent and share it across all stitches in the group!
-    const anchor = this.consumeParentTarget(defaultSite);
+    const anchor = this.consumeParentTarget(defaultSite, subPartRef);
     if (this.workMode === 'flat_rows') {
       // Advance cursor past this single shared parent (children will be spliced in)
       this.replaceFlatParentsWithChildren(1, []);
@@ -834,6 +1103,7 @@ class PieceCompiler {
       rowSourceLine: number;
       workedCount: number;
       nonChainWorkedCount: number;
+      structuralAnchorCount: number;
       hasAnchoredInRow: boolean;
       rowLoopMode: AttachmentSite;
       emittedRowIds: number[];
@@ -873,8 +1143,15 @@ class PieceCompiler {
         nextSibling?.type === 'stitch_op' && nextSibling.target.kind === 'picot_base';
 
       // Is this a turning chain? (e.g. "Chain, turn", "15 sc, ch, turn", or "ch 1" at very start of a non-foundation row)
+      const afterTurnSibling = siblingStmts[stmtIdx + 2];
+      const isSpurTurn =
+        (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
+        nextSibling?.type === 'turn_op' &&
+        (afterTurnSibling?.type === 'from_hook_op' ||
+          (afterTurnSibling?.type === 'stitch_op' && afterTurnSibling.target.kind === 'from_hook'));
       const followedByTurn =
         !inRepeatGroup &&
+        !isSpurTurn &&
         (nextSibling?.type === 'turn_op' ||
           (siblingStmts.slice(stmtIdx + 1).some((s) => s.type === 'turn_op') &&
             !state.hasAnchoredInRow));
@@ -948,10 +1225,10 @@ class PieceCompiler {
         for (const cid of createdChainIds) {
           this.stitches[cid].chainSpaceId = csGroup.id;
         }
-        // Also place chain stitches onto spiralQueue / flatBoundary so patterns working directly into chains still work!
+        // Also place chain stitches onto currentRoundQueue / flatBoundary so patterns working directly into chains still work!
         if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
           for (const cid of createdChainIds) {
-            this.spiralQueue.push({ stitchId: cid, site: 'both_loops' });
+            this.currentRoundQueue.push({ stitchId: cid, site: 'both_loops' });
           }
         } else if (this.workMode === 'flat_rows') {
           this.replaceFlatParentsWithChildren(0, createdChainIds);
@@ -978,16 +1255,21 @@ class PieceCompiler {
       return;
     }
 
-    // Case B3: Anchor stitch into a specific 1-based stitch of the previous round (e.g. "slst in the 8th stitch of the last round")
+    // Case B3: Anchor stitch into a specific 1-based stitch of a previous round (e.g. "slst in the 8th stitch of the last round" or "slst in the 2nd stitch of round 2")
     if (stmt.target.kind === 'prev_round_stitch') {
       this.spurReturnQueue = [];
       this.lastMidRowChainIds = [];
       const prevPieceRows = this.rows.filter((r) => r.pieceId === this.piece.id);
-      const prevRow = prevPieceRows[prevPieceRows.length - 1];
+      const targetRoundNum = stmt.target.roundNumber;
+      const targetRow =
+        targetRoundNum !== undefined
+          ? (prevPieceRows.find((r) => r.rowNumber === targetRoundNum) ??
+            prevPieceRows[prevPieceRows.length - 1])
+          : prevPieceRows[prevPieceRows.length - 1];
       let targetId = Math.max(0, this.stitches.length - 1);
-      if (prevRow) {
+      if (targetRow) {
         const prevRowStitches: number[] = [];
-        for (let id = prevRow.firstStitchId; id <= prevRow.lastStitchId; id++) {
+        for (let id = targetRow.firstStitchId; id <= targetRow.lastStitchId; id++) {
           const s = this.stitches[id];
           if (s.pieceId === this.piece.id && !s.isTurningChain && s.kind !== 'magic_ring') {
             prevRowStitches.push(id);
@@ -1012,6 +1294,7 @@ class PieceCompiler {
           anchors: [{ targetStitchId: targetId, site: effectiveSite }],
           span: stmt.span,
         });
+        state.structuralAnchorCount++;
       } else {
         for (let iter = 0; iter < stmt.count; iter++) {
           const st = this.emitStitch({
@@ -1025,7 +1308,7 @@ class PieceCompiler {
           });
           if (this.currentRoundFirstStitchId === null) this.currentRoundFirstStitchId = st.id;
           if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
-            this.spiralQueue.push({ stitchId: st.id, site: 'both_loops' });
+            this.currentRoundQueue.push({ stitchId: st.id, site: 'both_loops' });
           }
           state.workedCount++;
           state.nonChainWorkedCount++;
@@ -1078,7 +1361,7 @@ class PieceCompiler {
           span: stmt.span,
         });
         if (this.currentRoundFirstStitchId === null) this.currentRoundFirstStitchId = st.id;
-        this.spiralQueue.push({ stitchId: st.id, site: 'both_loops' });
+        this.currentRoundQueue.push({ stitchId: st.id, site: 'both_loops' });
         state.workedCount++;
         state.nonChainWorkedCount++;
         state.hasAnchoredInRow = true;
@@ -1111,7 +1394,8 @@ class PieceCompiler {
       stmt.target.kind === 'chain_space'
     ) {
       const sharedAnchors =
-        sharedAnchorOverride ?? this.resolveSharedTargetAnchor(stmt.target, effectiveSite);
+        sharedAnchorOverride ??
+        this.resolveSharedTargetAnchor(stmt.target, effectiveSite, stmt.subPartRef);
       const emittedIds: number[] = [];
       const totalFan = opIterations * stmt.fanPerParent;
       for (let k = 0; k < totalFan; k++) {
@@ -1137,7 +1421,7 @@ class PieceCompiler {
 
       if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
         for (const id of emittedIds) {
-          this.spiralQueue.push({ stitchId: id, site: 'both_loops' });
+          this.currentRoundQueue.push({ stitchId: id, site: 'both_loops' });
         }
       } else {
         // `resolveSharedTargetAnchor` already consumed the 1 parent slot and advanced `flatCursor` by `flatDir`
@@ -1184,20 +1468,20 @@ class PieceCompiler {
           this.spiralQueue.push({ stitchId: cid, site: 'chain_underside' });
         }
         for (const sid of state.emittedRowIds) {
-          this.spiralQueue.push({ stitchId: sid, site: 'both_loops' });
+          this.currentRoundQueue.push({ stitchId: sid, site: 'both_loops' });
         }
       }
 
       if (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') {
         const anchors: StitchAnchor[] = [];
         for (let c = 0; c < stmt.consumePerStitch; c++) {
-          anchors.push(...this.consumeParentTarget(effectiveSite));
+          anchors.push(...this.consumeParentTarget(effectiveSite, stmt.subPartRef));
         }
         for (let f = 0; f < stmt.fanPerParent; f++) {
           const sitePrefix = effectiveSite !== 'both_loops' ? `${effectiveSite.toUpperCase()} ` : '';
           const opName =
             stmt.fanPerParent > 1
-              ? `${sitePrefix}inc (${f + 1}/2)`
+              ? `${sitePrefix}inc (${f + 1}/${stmt.fanPerParent})`
               : stmt.consumePerStitch > 1
                 ? `${sitePrefix}dec (${stmt.consumePerStitch}tog)`
                 : `${sitePrefix}${stmt.stitch.replace('_', ' ')}`;
@@ -1212,7 +1496,7 @@ class PieceCompiler {
             span: stmt.span,
           });
           if (this.currentRoundFirstStitchId === null) this.currentRoundFirstStitchId = st.id;
-          this.spiralQueue.push({ stitchId: st.id, site: 'both_loops' });
+          this.currentRoundQueue.push({ stitchId: st.id, site: 'both_loops' });
           state.workedCount++;
           state.nonChainWorkedCount++;
           state.hasAnchoredInRow = true;
@@ -1486,7 +1770,8 @@ export function compileAst(ast: PatternAst): CompiledPattern {
       rows,
       chainSpaces,
       annotations,
-      diagnostics
+      diagnostics,
+      ast.pieces
     );
     pieces.push(pieceCompiler.compile(i));
   }

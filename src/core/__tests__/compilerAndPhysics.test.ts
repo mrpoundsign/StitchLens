@@ -1218,6 +1218,186 @@ Rnd 32: (sc in next 2 st, dec) repeat 2 times (6)`;
     expect(r21.meanY).toBeGreaterThan(r17.meanY);
     expect(r32.meanY).toBeGreaterThan(r21.meanY);
   });
+
+  it('compiles multi-part toe joins without corkscrew self-anchors, scalloped repeat N st, +-clusters, flat leaf stems, and prunes empty container headers', () => {
+    const syntheticPlushBird = `
+Tail Group:
+Start making 2 plume parts
+
+Main Plume:
+Use plum yarn
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2-4: sc in all 6 st (6)
+
+Side Plume 2x:
+Use plum yarn
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: sc in all 4 st (4)
+Rnd 3: sc in next 2 st on second side plume part, sc in next 3 st on main plume part, sc in next 4 st on first side plume part, sc in next 3 st on main plume part, sc in next 2 st on second plume part (14)
+Rnd 4: (sc in next 5 st, dec) repeat 2 times (12)
+Rnd 5: (sc in next 2 st, dec) repeat 3 times (9)
+Rnd 6: sc in all 9 st (9)
+Rnd 7: (sc in next st, dec) repeat 3 times (6)
+
+Three-Toe Foot 2x:
+Use amber yarn
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: sc in all 4 st (4)
+Fasten off first two toes, keep yarn attached on third toe.
+Rnd 3: sc in next 2 st on third toe, sc in next 2 st on second toe (photo 1), sc in next 4 st on first toe, sc in next 2 st on second toe, sc in next 2 st on third toe (12) (photo 2)
+Rnd 4: (sc in next 2 st, dec) repeat 3 times (9)
+Rnd 5: sc in all 9 st (9)
+Rnd 6: (sc in next st, dec) repeat 3 times (6)
+
+Crested Head:
+Use lilac yarn
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc in all 6 st (12)
+Rnd 3: (sc in next st, inc in next st) repeat 6 times (18)
+Rnd 4: (sc in next 2 st, inc in next st) repeat 6 times (24)
+Rnd 5: (sc in next 3 st, inc in next st) repeat 6 times (30)
+Rnd 6: sc in all 30 st (30)
+Rnd 7: (slst in next st, 2 hdc in next 2 st) repeat 10 st (50)
+
+Sprout Leaf:
+Use emerald yarn
+Rnd 1: start 8 sc in a magic ring (8)
+Rnd 2: sc in next st, 2 sc in next st, 4 hdc in next st, slst in next st, hdc + 2 dc + trc + 2 dc + hdc in next st, slst in next st, 4 hdc in next st, 2 sc in next st (22)
+Rnd 3: slst in next st, chain 3, turn, start in second chain from hook, slst in next 2 ch stitches, slst in the 2nd stitch of round 2 (4)
+`;
+
+    const compiled = compilePattern(syntheticPlushBird);
+    expect(compiled.diagnostics).toEqual([]);
+
+    // Empty "Tail Group:" header is pruned and its prose annotation folds onto "Main Plume"
+    expect(compiled.pieces.map((p) => p.id)).toEqual([
+      'main_plume',
+      'side_plume_2x',
+      'three_toe_foot_2x',
+      'crested_head',
+      'sprout_leaf',
+    ]);
+    expect(
+      compiled.annotations.some(
+        (a) => a.pieceId === 'main_plume' && a.text.includes('Start making 2 plume parts')
+      )
+    ).toBe(true);
+
+    // Three-Toe Foot Rnd 3..6 must have ZERO same-row self-anchors, 3 synthesized prongs, and every Rnd 3 stitch anchored
+    const foot = compiled.pieces.find((p) => p.id === 'three_toe_foot_2x')!;
+    expect(foot.multiProngCount).toBe(3);
+    expect(foot.stuffed).toBe(false);
+    const footRows = compiled.rows.filter((r) => r.pieceId === foot.id);
+    expect(footRows.map((r) => r.emittedStitchCount)).toEqual([4, 4, 12, 9, 9, 6]);
+    const footRnd3Prongs = new Set<number>();
+    for (const sid of foot.stitchIds) {
+      const st = compiled.stitches[sid];
+      if (st.rowNumber === 3 && !st.isTurningChain) {
+        expect(st.anchors.length).toBe(1);
+        const parentProng = compiled.stitches[st.anchors[0].targetStitchId].subPartIndex;
+        expect(parentProng).toBeDefined();
+        footRnd3Prongs.add(parentProng!);
+      }
+      if (st.rowNumber >= 3) {
+        for (const anc of st.anchors) {
+          expect(compiled.stitches[anc.targetStitchId].rowNumber).toBeLessThan(st.rowNumber);
+        }
+      }
+    }
+    expect(footRnd3Prongs.size).toBe(3);
+
+    // Asymmetric 3-prong tail plume clones taller 4-round Main Plume in center and anchors all 14 join stitches
+    const sidePlume = compiled.pieces.find((p) => p.id === 'side_plume_2x')!;
+    expect(sidePlume.multiProngCount).toBe(3);
+    expect(sidePlume.stuffed).toBe(false);
+    const plumeJoinStitches = compiled.stitches.filter(
+      (s) => s.pieceId === sidePlume.id && s.rowNumber === 3 && s.subPartIndex === undefined
+    );
+    expect(plumeJoinStitches.length).toBe(14);
+    for (const st of plumeJoinStitches) {
+      expect(st.anchors.length).toBe(1);
+    }
+
+    // Crested Head Rnd 7 expands "2 hdc in next 2 st" x 10 into 50 worked stitches (10 sl_st + 40 hdc)
+    const headRnd7 = compiled.stitches.filter(
+      (s) => s.pieceId === 'crested_head' && s.rowNumber === 7 && !s.isTurningChain
+    );
+    expect(headRnd7.length).toBe(50);
+    expect(headRnd7.filter((s) => s.kind === 'hdc').length).toBe(40);
+    expect(headRnd7.filter((s) => s.kind === 'sl_st').length).toBe(10);
+
+    // Sprout Leaf Rnd 2 produces 22 stitches via +-cluster, and Rnd 3 stays in spiral_rounds with a stem spur
+    const leafPiece = compiled.pieces.find((p) => p.id === 'sprout_leaf')!;
+    expect(leafPiece.workMode).toBe('spiral_rounds');
+    const leafRnd2 = compiled.stitches.filter(
+      (s) => s.pieceId === leafPiece.id && s.rowNumber === 2 && !s.isTurningChain
+    );
+    expect(leafRnd2.length).toBe(22);
+    expect(leafRnd2.filter((s) => s.kind === 'tr').length).toBe(1);
+
+    const leafRnd3Anchor = compiled.stitches.find(
+      (s) => s.pieceId === leafPiece.id && s.rowNumber === 3 && s.label === 'sl st (anchor spur)'
+    );
+    expect(leafRnd3Anchor).toBeDefined();
+    expect(leafRnd3Anchor!.anchors[0]?.targetStitchId).toBe(leafRnd2[1].id); // 2nd stitch of round 2
+
+    // 3D geometry checks: foot & tail plume render as wide flat 3-pronged fans with taller center plume
+    const geom = solveStitchGeometry(compiled);
+    for (let i = 0; i < geom.positions.length; i++) {
+      expect(Number.isFinite(geom.positions[i])).toBe(true);
+    }
+
+    let footMinX = Infinity;
+    let footMaxX = -Infinity;
+    let footMinZ = Infinity;
+    let footMaxZ = -Infinity;
+    let footMaxStress = 0;
+    for (const sid of foot.stitchIds) {
+      footMinX = Math.min(footMinX, geom.positions[sid * 3]);
+      footMaxX = Math.max(footMaxX, geom.positions[sid * 3]);
+      footMinZ = Math.min(footMinZ, geom.positions[sid * 3 + 2]);
+      footMaxZ = Math.max(footMaxZ, geom.positions[sid * 3 + 2]);
+      footMaxStress = Math.max(footMaxStress, geom.stress[sid]);
+    }
+    expect(footMaxX - footMinX).toBeGreaterThan(3.5);
+    expect(footMaxX - footMinX).toBeGreaterThan((footMaxZ - footMinZ) * 1.8);
+    expect(footMaxStress).toBeLessThan(1.3);
+
+    let plumeMinX = Infinity;
+    let plumeMaxX = -Infinity;
+    let plumeMinZ = Infinity;
+    let plumeMaxZ = -Infinity;
+    const plumeProngMinY = [Infinity, Infinity, Infinity];
+    for (const sid of sidePlume.stitchIds) {
+      const x = geom.positions[sid * 3];
+      const y = geom.positions[sid * 3 + 1];
+      const z = geom.positions[sid * 3 + 2];
+      plumeMinX = Math.min(plumeMinX, x);
+      plumeMaxX = Math.max(plumeMaxX, x);
+      plumeMinZ = Math.min(plumeMinZ, z);
+      plumeMaxZ = Math.max(plumeMaxZ, z);
+      const pi = compiled.stitches[sid].subPartIndex;
+      if (pi !== undefined && pi < 3) {
+        plumeProngMinY[pi] = Math.min(plumeProngMinY[pi], y);
+      }
+    }
+    expect(plumeMaxX - plumeMinX).toBeGreaterThan((plumeMaxZ - plumeMinZ) * 1.8);
+    expect(plumeProngMinY[1]).toBeLessThan(plumeProngMinY[0] - 0.8);
+    expect(plumeProngMinY[1]).toBeLessThan(plumeProngMinY[2] - 0.8);
+
+    let leafMinY = Infinity;
+    let leafMaxY = -Infinity;
+    let leafMinX = Infinity;
+    let leafMaxX = -Infinity;
+    for (const sid of leafPiece.stitchIds) {
+      leafMinY = Math.min(leafMinY, geom.positions[sid * 3 + 1]);
+      leafMaxY = Math.max(leafMaxY, geom.positions[sid * 3 + 1]);
+      leafMinX = Math.min(leafMinX, geom.positions[sid * 3]);
+      leafMaxX = Math.max(leafMaxX, geom.positions[sid * 3]);
+    }
+    expect(leafMaxY - leafMinY).toBeLessThan(1.5);
+    expect(leafMaxX - leafMinX).toBeGreaterThan(4);
+  });
 });
 
 function computeBounds(pos: Float32Array): {
