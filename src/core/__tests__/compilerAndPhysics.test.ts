@@ -1473,6 +1473,91 @@ Close the top of the crown and pull the yarn to close the hole.
     expect(spanY).toBeGreaterThan(12);
     expect(maxStress).toBeLessThan(2.2);
   });
+
+  it('compiles multi-line 5-point chain-spur stars, 1-round mixed magic-ring hearts, and parenthetical notes before colons', () => {
+    const syntheticCharmSet = `
+Joined Body:
+Use sky yarn
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3: sc in next 2 st, going through ear and body (photo 1-2): sc 3, sc in next 2 st, going through other ear and body: sc 3, sc in next 2 st (12)
+
+Small Heart:
+Use crimson yarn
+Rnd 1: sc, 3 dc, 2 sc, 1hdc, 2sc, 3 dc in a magic ring
+Fasten off with a slip stitch into the first sc of round 1.
+
+Five-Point Star:
+Use gold yarn
+Rnd 1: start 5 sc in a magic ring, sl st into the first sc (5)
+Rnd 2: chain 2, sl st into 2nd ch from hook, sl st into next st
+chain 2, sl st into 2nd ch from hook, sl st into next st
+chain 2, sl st into 2nd ch from hook, sl st into next st
+chain 2, sl st into 2nd ch from hook, sl st into next st
+chain 2, sl st into 2nd ch from hook, sl st into next sl st
+`;
+
+    const compiled = compilePattern(syntheticCharmSet);
+    expect(compiled.diagnostics).toEqual([]);
+
+    const body = compiled.pieces.find((p) => p.id === 'joined_body')!;
+    const bodyRows = compiled.rows.filter((r) => r.pieceId === body.id);
+    expect(bodyRows[2].emittedStitchCount).toBe(12);
+
+    const heart = compiled.pieces.find((p) => p.id === 'small_heart')!;
+    const heartRows = compiled.rows.filter((r) => r.pieceId === heart.id);
+    expect(heartRows.length).toBe(1);
+    const heartStitches = heart.stitchIds.map((id) => compiled.stitches[id]);
+    expect(heartStitches.filter((s) => s.kind === 'magic_ring').length).toBe(1);
+    expect(heartStitches.filter((s) => !s.isTurningChain).length).toBe(12);
+    expect(
+      heartStitches
+        .filter((s) => !s.isTurningChain)
+        .every((s) => s.anchors[0]?.site === 'ring_center')
+    ).toBe(true);
+
+    const star = compiled.pieces.find((p) => p.id === 'five_point_star')!;
+    const starRows = compiled.rows.filter((r) => r.pieceId === star.id);
+    expect(starRows.length).toBe(2);
+    expect(star.workMode).toBe('joined_rounds');
+
+    const geom = solveStitchGeometry(compiled);
+
+    // Heart lies flat in XZ
+    let hMinY = Infinity;
+    let hMaxY = -Infinity;
+    for (const sid of heart.stitchIds) {
+      hMinY = Math.min(hMinY, geom.positions[sid * 3 + 1]);
+      hMaxY = Math.max(hMaxY, geom.positions[sid * 3 + 1]);
+    }
+    expect(hMaxY - hMinY).toBeLessThan(1.2);
+
+    // Star lies flat in XZ with 5 distinct evenly spaced radial tips and low stress
+    let sMinY = Infinity;
+    let sMaxY = -Infinity;
+    let sMaxStress = 0;
+    for (const sid of star.stitchIds) {
+      sMinY = Math.min(sMinY, geom.positions[sid * 3 + 1]);
+      sMaxY = Math.max(sMaxY, geom.positions[sid * 3 + 1]);
+      sMaxStress = Math.max(sMaxStress, geom.stress[sid]);
+    }
+    expect(sMaxY - sMinY).toBeLessThan(1.2);
+    expect(sMaxStress).toBeLessThan(1.6);
+
+    const starTips = star.stitchIds.filter((id) => compiled.stitches[id].label === 'spur turning ch');
+    expect(starTips.length).toBe(5);
+    const ox = star.defaultOffset[0];
+    const oz = star.defaultOffset[2];
+    const tipAngles = starTips
+      .map((id) => Math.atan2(geom.positions[id * 3 + 2] - oz, geom.positions[id * 3] - ox))
+      .sort((a, b) => a - b);
+    for (let i = 0; i < 5; i++) {
+      const next = i < 4 ? tipAngles[i + 1] : tipAngles[0] + Math.PI * 2;
+      const diffDeg = ((next - tipAngles[i]) * 180) / Math.PI;
+      expect(diffDeg).toBeGreaterThan(55);
+      expect(diffDeg).toBeLessThan(90);
+    }
+  });
 });
 
 function computeBounds(pos: Float32Array): {

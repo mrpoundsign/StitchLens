@@ -411,7 +411,10 @@ function isFlatBotanicalOrLaceMotif(
     const hasSlSt = piece.stitchIds.some(
       (id) => stitches[id].kind === 'sl_st' && !stitches[id].isTurningChain
     );
-    if (hasTall && hasSlSt) return true;
+    const hasShort = piece.stitchIds.some(
+      (id) => stitches[id].kind === 'sc' || stitches[id].kind === 'hdc'
+    );
+    if (hasTall && (hasSlSt || (pieceRowCount === 1 && hasShort))) return true;
   }
   return false;
 }
@@ -1003,9 +1006,18 @@ function seedRoundPiece(
             fanOffset = (siblings.indexOf(id) - (siblings.length - 1) / 2) * 0.45;
           }
         }
-        pos[id * 3] = ax + tx * fanOffset;
+        let radialPushX = 0;
+        let radialPushZ = 0;
+        if (isFlatJoinedMotif) {
+          const bx = ax - prevCx;
+          const bz = az - prevCz;
+          const bLen = Math.hypot(bx, bz) || 1;
+          radialPushX = (bx / bLen) * 0.25;
+          radialPushZ = (bz / bLen) * 0.25;
+        }
+        pos[id * 3] = ax + tx * fanOffset + radialPushX;
         pos[id * 3 + 1] = bodyY;
-        pos[id * 3 + 2] = az + tz * fanOffset;
+        pos[id * 3 + 2] = az + tz * fanOffset + radialPushZ;
       }
 
       // Extract contiguous chain runs and seed each spur outward + return pass beside it
@@ -1023,8 +1035,9 @@ function seedRoundPiece(
           runIdx++;
         }
 
-        // Walk prevStitchId backward to find the body stitch where this spur sprouted
-        let rootId = bodyIds[0] ?? ringIds[0];
+        // Walk prevStitchId backward to find the body stitch where this spur sprouted;
+        // if the round starts directly on a spur (e.g. star point 1), use the last body stitch so point 1 and point 2 stay separated
+        let rootId = bodyIds[bodyIds.length - 1] ?? ringIds[0];
         let cursor = stitches[chainRun[0]].prevStitchId;
         let guard = 0;
         while (cursor !== null && guard < 20) {
@@ -1050,7 +1063,7 @@ function seedRoundPiece(
         ux /= rawULen;
         uz /= rawULen;
 
-        if (hasClearElongation) {
+        if (hasClearElongation && !isFlatJoinedMotif) {
           const spurLen = chainRun.length * 0.92;
           const sign = ux * majX + uz * majZ >= 0 ? 1 : -1;
           const baseProj = Math.abs((baseX - prevCx) * majX + (baseZ - prevCz) * majZ);
@@ -1073,12 +1086,14 @@ function seedRoundPiece(
           tz = -tz;
         }
 
+        const spurHalfWidth = isFlatJoinedMotif ? 0.26 : 0.44;
+        const spurDy = isFlatJoinedMotif ? 0 : 0.12;
         for (let k = 0; k < chainRun.length; k++) {
           const cid = chainRun[k];
           const reach = (k + 1) * 0.92;
-          pos[cid * 3] = baseX + ux * reach - tx * 0.44;
-          pos[cid * 3 + 1] = bodyY - 0.12;
-          pos[cid * 3 + 2] = baseZ + uz * reach - tz * 0.44;
+          pos[cid * 3] = baseX + ux * reach - tx * spurHalfWidth;
+          pos[cid * 3 + 1] = bodyY - spurDy;
+          pos[cid * 3 + 2] = baseZ + uz * reach - tz * spurHalfWidth;
         }
 
         for (const rid of ringIds) {
@@ -1087,25 +1102,31 @@ function seedRoundPiece(
           const kIdx = targetCid !== undefined ? chainRun.indexOf(targetCid) : -1;
           if (kIdx >= 0) {
             const reach = (kIdx + 1) * 0.92;
-            pos[rid * 3] = baseX + ux * reach + tx * 0.44;
-            pos[rid * 3 + 1] = bodyY + 0.12;
-            pos[rid * 3 + 2] = baseZ + uz * reach + tz * 0.44;
+            pos[rid * 3] = baseX + ux * reach + tx * spurHalfWidth;
+            pos[rid * 3 + 1] = bodyY + spurDy;
+            pos[rid * 3 + 2] = baseZ + uz * reach + tz * spurHalfWidth;
           }
         }
 
         spurRuns.push({ chains: chainRun, ux, uz, tx, tz });
       }
 
-      // Place spur turning chains at wingtips and anchor slip stitches at wing bases
+      // Place spur turning chains at wingtips / star tips and anchor slip stitches at bases
       for (const tid of turningIds) {
         const tst = stitches[tid];
         if (tst.label === 'spur turning ch') {
           const prevId = tst.prevStitchId ?? ringIds[0];
           const matchedRun = spurRuns.find((sr) => sr.chains.includes(prevId));
           if (matchedRun) {
-            pos[tid * 3] = pos[prevId * 3] + matchedRun.ux * 0.48 + matchedRun.tx * 0.44;
-            pos[tid * 3 + 1] = pos[prevId * 3 + 1] + 0.12;
-            pos[tid * 3 + 2] = pos[prevId * 3 + 2] + matchedRun.uz * 0.48 + matchedRun.tz * 0.44;
+            if (isFlatJoinedMotif) {
+              pos[tid * 3] = pos[prevId * 3] + matchedRun.ux * 0.48 + matchedRun.tx * 0.26;
+              pos[tid * 3 + 1] = bodyY;
+              pos[tid * 3 + 2] = pos[prevId * 3 + 2] + matchedRun.uz * 0.48 + matchedRun.tz * 0.26;
+            } else {
+              pos[tid * 3] = pos[prevId * 3] + matchedRun.ux * 0.48 + matchedRun.tx * 0.44;
+              pos[tid * 3 + 1] = pos[prevId * 3 + 1] + 0.12;
+              pos[tid * 3 + 2] = pos[prevId * 3 + 2] + matchedRun.uz * 0.48 + matchedRun.tz * 0.44;
+            }
             continue;
           }
         }
@@ -1152,16 +1173,21 @@ function seedRoundPiece(
       continue;
     }
 
+    const isMixedSingleRoundMotif =
+      rIdx === 0 && pieceRows.length === 1 && new Set(ringIds.map((id) => stitches[id].kind)).size >= 2;
+
     for (let k = 0; k < n; k++) {
       const id = ringIds[k];
       const st = stitches[id];
       const frac = k / n;
       const theta = frac * Math.PI * 2;
 
-      // For flat lace motifs with mixed stitch heights in the same round (e.g. 2 dc, picot, 2 dc, sl st),
-      // let individual stitch post height modulate local radius so petals arch outward and sl_st valleys dip inward!
+      // For flat lace/heart motifs with mixed stitch heights in the same round,
+      // let individual stitch post height modulate local radius so tall dc lobes arch outward!
       let localRadius = targetRadius;
-      if (isFlatJoinedMotif && rIdx > 0) {
+      if (isMixedSingleRoundMotif) {
+        localRadius = 0.45 + STITCH_DIMENSIONS[st.kind].height * 0.92;
+      } else if (isFlatJoinedMotif && rIdx > 0) {
         const stH = STITCH_DIMENSIONS[st.kind].height;
         localRadius = prevRadius + stH * 0.95;
       }

@@ -1150,6 +1150,10 @@ class PieceCompiler {
         nextSibling?.type === 'turn_op' &&
         (afterTurnSibling?.type === 'from_hook_op' ||
           (afterTurnSibling?.type === 'stitch_op' && afterTurnSibling.target.kind === 'from_hook'));
+      const isSpurChain =
+        (this.workMode === 'spiral_rounds' || this.workMode === 'joined_rounds') &&
+        (nextSibling?.type === 'from_hook_op' ||
+          (nextSibling?.type === 'stitch_op' && nextSibling.target.kind === 'from_hook'));
       const followedByTurn =
         !inRepeatGroup &&
         !isSpurTurn &&
@@ -1159,6 +1163,7 @@ class PieceCompiler {
       const isStartOfRowTurning =
         !inRepeatGroup &&
         !isInitialFoundation &&
+        !isSpurChain &&
         !state.hasAnchoredInRow &&
         state.emittedRowIds.length === 0;
       const isTurning = followedByTurn || isStartOfRowTurning;

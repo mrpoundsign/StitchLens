@@ -228,7 +228,12 @@ function stripInlineParentheticalNotes(input: string): string {
       // Inline commentary parenthetical -> strip and preserve separator if another clause follows
       out += input.slice(lastCopied, i);
       const afterTrimmed = input.slice(closeIdx + 1).trimStart();
-      if (afterTrimmed === '' || afterTrimmed.startsWith(',') || afterTrimmed.startsWith(';')) {
+      if (
+        afterTrimmed === '' ||
+        afterTrimmed.startsWith(',') ||
+        afterTrimmed.startsWith(';') ||
+        afterTrimmed.startsWith(':')
+      ) {
         // Nothing needed; existing separator or end of string handles it
       } else if (
         /^(?:x\b|×|\*|\d+\s*times?\b|times?\b|in\b|into\b|around\b|across\b|and\b|of\b)/i.test(
@@ -501,7 +506,7 @@ function parseTargetSuffix(
     fifth: 5,
   };
   const fromHookRegex =
-    /(?:(?:start(?:ing)?|begin(?:ning)?|empezando)\s+)?\b(?:in|en)\s+(?:the\s+|la\s+)?(\d+(?:st|nd|rd|th|ª|°)?|first|second|third|fourth|fifth|segunda|tercera|cuarta)\s+(?:ch|chain|cad|cadena)\s+(?:from\s+(?:the\s+)?hook|desde\s+el\s+gancho)\s*:?\s*/i;
+    /(?:(?:start(?:ing)?|begin(?:ning)?|empezando)\s+)?\b(?:in|into|en)\s+(?:the\s+|la\s+)?(\d+(?:st|nd|rd|th|ª|°)?|first|second|third|fourth|fifth|segunda|tercera|cuarta)\s+(?:ch|chain|cad|cadena)\s+(?:from\s+(?:the\s+)?hook|desde\s+el\s+gancho)\s*:?\s*/i;
   const fromHookMatch = working.match(fromHookRegex);
   if (fromHookMatch) {
     const rawOrd = fromHookMatch[1].toLowerCase();
@@ -598,9 +603,9 @@ function parseTargetSuffix(
     };
   }
 
-  // Same / single stitch fan: "in same st", "in last ch", "in first st", "in the sc stitch", "in the last single crochet stitch", "in the next", "en el mismo pt"
+  // Same / single stitch fan: "in same st", "in last ch", "in first st", "in next st", "into next sl st", "en el mismo pt"
   const inSingleMatch = working.match(
-    /\b(?:in|en)\s+(?:the\s+|el\s+|la\s+)?(?:same|last|first|next|mismo|último|ultimo|siguiente|sc|dc|pb|single\s+crochet|double\s+crochet|punto\s+bajo|last\s+single\s+crochet)\s*(?:st|stitch|ch|chain|pt|punto|cad|cadena)?\b/i
+    /\b(?:in|into|en)\s+(?:the\s+|el\s+|la\s+)?(?:same|last|first|next|mismo|último|ultimo|siguiente|sc|dc|pb|single\s+crochet|double\s+crochet|punto\s+bajo|last\s+single\s+crochet)\s*(?:sl\s*st|slip\s+stitch|st|stitch|ch|chain|pt|punto|cad|cadena)?\b/i
   );
   if (inSingleMatch) {
     const whichWord = inSingleMatch[0].toLowerCase();
@@ -932,8 +937,13 @@ function parseStatementList(
         continue;
       }
 
-      // Join round / ring
-      if (/\b(?:join|unir)\b/i.test(part) && !/\bjoin\s+yarn\b/i.test(part)) {
+      // Join round / ring ("join", "sl st into the first sc", "sl st in 1st ch to form ring")
+      if (
+        (/\b(?:join|unir)\b/i.test(part) && !/\bjoin\s+yarn\b/i.test(part)) ||
+        /^(?:sl\s*st|slip\s+stitch)\s+(?:in|into|to)\s+(?:the\s+)?(?:1st|first)\s+(?:sc|hdc|dc|tr|st|stitch|ch|chain)\b/i.test(
+          part
+        )
+      ) {
         const formRing = /\bform\s+(?:a\s+)?ring\b|\bfirst\s+(?:ch|chain)\b/i.test(part);
         statements.push({ type: 'join_op', formFoundationRing: formRing, span });
         continue;
@@ -1644,6 +1654,26 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
         diagnostics
       );
 
+      // Propagate trailing "in a magic ring" onto leading stitches of Round 1 (e.g. "sc, 3 dc, 2 sc, 3 dc in a magic ring")
+      if (piece.rows.length === 0 && statements.length >= 2) {
+        const hasRingOp = statements.some(
+          (s) => s.type === 'stitch_op' && s.target.kind === 'magic_ring'
+        );
+        const hasEarlyChainOrRing = statements
+          .slice(0, -1)
+          .some((s) => s.type === 'stitch_op' && (s.stitch === 'ch' || s.stitch === 'magic_ring'));
+        const lastStitchOp = [...statements].reverse().find((s) => s.type === 'stitch_op');
+        if (hasRingOp && !hasEarlyChainOrRing && lastStitchOp?.target.kind === 'magic_ring') {
+          for (const st of statements) {
+            if (st.type === 'stitch_op' && st.target.kind === 'next_each') {
+              st.target = { kind: 'magic_ring' };
+              st.site = 'ring_center';
+              st.consumePerStitch = 0;
+            }
+          }
+        }
+      }
+
       const safeEnd = Math.min(endNum, startNum + 60); // Guard against typo like Rnds 1-99999
       for (let r = startNum; r <= safeEnd; r++) {
         // Deep-clone statements so each expanded row is clean
@@ -1675,6 +1705,16 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
       const { cleanedBody, declaredCount } = extractDeclaredCount(trimmed);
       const statements = parseStatementList(cleanedBody, lineNum, 0, dialect, diagnostics);
       if (statements.length > 0) {
+        const lastRow = piece.rows[piece.rows.length - 1];
+        const hasFromHookSpur = statements.some(
+          (s) =>
+            s.type === 'from_hook_op' ||
+            (s.type === 'stitch_op' && s.target.kind === 'from_hook')
+        );
+        if (lastRow && lastRow.explicitModeHint === 'round' && hasFromHookSpur) {
+          lastRow.statements.push(...statements);
+          continue;
+        }
         const nextNum =
           piece.rows.length > 0 ? piece.rows[piece.rows.length - 1].rowNumber + 1 : 1;
         piece.rows.push({
