@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-03
+
+### Added
+- **Exploded View** mode (`solver.ts`, `sim.worker.ts`, `CrochetViewport.ts`, `App.tsx`) for patterns with piece or edge attachments (`@attach`, `@glue`, `@seam`, `@coil`, floral wire `@stem`s, and `tubeSeam` cylindrical joins): lays all pieces out separately in a centered XZ grid with bottoms aligned on `Y = 0`, uncoils rolled strips, unrolls seamed tubes flat, hides wire stems, dynamically scales camera distance and far-plane framing, and exposes an **Exploded** toggle button in the top HUD (and **Exploded View** toggle in the **View** popover) whenever `hasPatternAttachments(compiled)` is true.
+- Preserved Exploded View state in shareable `#z=` URLs (`e?: 1` in `shareCodec.ts`), added exploded state to `computeGraphFingerprint` and Web Worker payloads, and added unit tests in `compilerAndPhysics.test.ts` covering attachment detection, disjoint exploded piece layouts, uncoiled rose strips, and flat-unrolled tube-seam beanies.
+
 ## [0.0.11] - 2026-12-02
 
 ### Added
