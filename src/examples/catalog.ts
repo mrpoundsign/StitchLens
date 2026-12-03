@@ -92,6 +92,107 @@ Attach Left Ear to left of Head at Rnd 4
 Attach Right Ear to right of Head at Rnd 4`,
   },
   {
+    id: 'starlight_dragon_plushie',
+    title: 'Starlight Pocket Dragon & Beanie (Full Showcase)',
+    category: 'Props & Plushies',
+    difficulty: 'Designer',
+    license: 'CC0-1.0',
+    dialect: 'US',
+    summary:
+      'Complex 8-piece showcase stressing tapestry colorwork, bobbles, mid-round skip gaps, paused/resumed body rounds, chain-spur wings, 3-toe prong joins, partial finishing rounds, BLO/FLO tube-seamed ribbing, radial in-same-st star points, and mixed-height motifs.',
+    whatToWatch:
+      'Switch to "Color: Stitch Type" to see sc, inc, dec, ch, sl st, hdc, dc, tr, bobble, and BLO/FLO pop across all 8 pieces, or solo Winged Tail, Clawed Foot (2x), and Ribbed Beanie.',
+    patternText: `# Original CC0-1.0 StitchLens Full-Feature Showcase
+Body [teal]:
+Rnd 1: start 8 sc in a magic ring (8)
+Rnd 2: inc 8 times (16)
+Rnd 3: (sc in next st, inc in next st) repeat 8 times (24)
+Rnd 4: (sc in next 2 st, inc in next st) repeat 8 times (32)
+Rnd 5: 10 sc, [mint] 10 sc, [teal] 12 sc (32)
+Rnd 6: 9 sc, [mint] 12 sc, [teal] 4 sc, [gold] bobble, [teal] 2 sc, [gold] bobble, [teal] 3 sc (32)
+Rnd 7: 9 sc, [mint] 12 sc, [teal] 11 sc (32)
+Rnd 8: 9 sc, [mint] 12 sc, [teal] 4 sc, [gold] bobble, [teal] 2 sc, [gold] bobble, [teal] 3 sc (32)
+Rnd 9: 10 sc, [mint] 10 sc, [teal] 12 sc (32)
+Rnd 10: sc in next 12 st, ch 6 (skip 6 st), sc in next 14 (32)
+Rnd 11: sc in all 32 st (32)
+Rnd 12: FLO 32 sc (32)
+Rnd 13: sc in all 32 st (32)
+Do not fasten off. Next, work the inner pocket before closing the body.
+
+Belly Pouch [coral]:
+Foundation: ch 12
+Rnd 1: sc in all 12 st (12)
+Rnd 2: (sc in next 2 st, dec) repeat 3 times (9)
+Rnd 3: (sc in next st, dec) repeat 3 times (6)
+Fasten off, leaving a tail. We continue crocheting the body.
+
+Rnd 14: (sc in next 2 st, dec) repeat 8 times (24)
+Rnd 15: (sc in next st, dec) repeat 8 times (16)
+Stuff firmly before closing
+Rnd 16: dec 8 times (8)
+Fasten off and weave in yarn tail.
+
+Winged Tail [teal]:
+@stuffed false
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3: sc in next st, inc in next 2 st, sc in next 4 st, inc in next 2 st, sc in next 3 st (16)
+Rnd 4: sc in next 3 st, ch 5, turn, sc in 2nd ch from hook, sc in next 3 ch, sl st in the 4th stitch of the last round, sc in next 8 st, ch 5, turn, sc in 2nd ch from hook, sc in next 3 ch, sl st in the 12th stitch of the last round, sc in next 5 st (32)
+Rnd 5: sc in next 3 st, sc in next 3 ch, inc in next ch, sc in next 4 st, sc in next 8 st, sc in next 3 ch, inc in next ch, sc in next 4 st, sc in next 5 st (34)
+Rnd 6: sc in next 6 st, dec, sc in next 15 st, dec, sc in next 9 st (32)
+Rnd 7: (sc in next 2 st, dec) repeat 8 times (24)
+Rnd 8: (sc in next st, dec) repeat 8 times (16)
+Rnd 9: (sc in next 2 st, dec) repeat 4 times (12)
+Rnd 10: (sc in next st, dec) repeat 4 times (8)
+Rnd 11-14: sc in all 8 st (8)
+Rnd 15: (sc in next 2 st, dec) repeat 2 times (6)
+Fasten off.
+
+Clawed Foot (2x) [mint]:
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: sc in all 4 st (4)
+Rnd 3: sc in next 2 st on the first toe, sc in next 2 st on the second toe, sc in next 4 st on the third toe, sc in next 2 st on the second toe, sc in next 2 st on the first toe (12)
+Rnd 4: sc in all 12 st (12)
+Rnd 5: (sc in next st, inc in next st) repeat 3 times, sc in next 6 st (15)
+Rnd 6: dec 3 times, sc in next 9 st (12)
+Rnd 7: dec 2 times, sc in next 8 st (10)
+Rnd 8-9: sc in all 10 st (10)
+Fasten off and stuff.
+
+Horn (2x) [gold]:
+Rnd 1: start 4 sc in a magic ring (4)
+Rnd 2: (sc in next st, inc in next st) repeat 2 times (6)
+Rnd 3: (sc in next 2 st, inc in next st) repeat 2 times (8)
+Rnd 4: (sc in next 3 st, inc in next st) repeat 2 times (10)
+Rnd 5: sc in all 10 st (10)
+Rnd 6: sc in next st, sl st in next st (2)
+Do not finish this round. Fasten off.
+
+Ribbed Beanie [violet]:
+Row 1: ch 11, starting in 2nd ch from hook: 8 sc, 2 sl st (10)
+Row 2: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
+Row 3: CC: to lavender, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
+Row 4: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
+Row 5: CC: to violet, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
+Row 6: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
+Row 7: CC: to lavender, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
+Row 8: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
+Row 9: CC: to violet, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
+Row 10: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
+Row 11: CC: to lavender, ch 1, turn, FLO 8 sc, FLO 2 sl st (10)
+Row 12: ch 1, turn, BLO 2 sl st, BLO 8 sc (10)
+Join the first and last rows together with slip stitches and pull the yarn tight to close the crown.
+
+Star Crown [gold]:
+@stuffed false
+Rnd 1: 5 sc in a magic ring (5)
+Rnd 2: [sc, ch 3, sl st in same st] x 5
+
+Heart Emblem [rose]:
+@stuffed false
+Rnd 1: sc, 3 dc, 3 hdc, tr, 3 hdc, 3 dc, sc, sl st in a magic ring (15)`,
+  },
+  {
     id: 'amigurumi_sphere',
     title: 'Ideal 6-sc Amigurumi Sphere',
     category: 'Foundations & Shaping',

@@ -1,6 +1,7 @@
 const EXAMPLE_IDS = [
   'shield_and_sword',
   'capy_head_muzzle',
+  'starlight_dragon_plushie',
   'amigurumi_sphere',
   'oval_foot_base',
   'blo_ribbed_basket',

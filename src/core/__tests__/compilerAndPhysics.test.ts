@@ -75,7 +75,7 @@ Sword:
     expect(centerDcY).toBeGreaterThan(outerSlStY + 0.8);
   });
 
-  it('compiles and solves all 11 CC0 & Public-Domain starter patterns with zero errors or warnings', () => {
+  it('compiles and solves all 12 CC0 & Public-Domain starter patterns with zero errors or warnings', () => {
     for (const example of EXAMPLE_PATTERNS) {
       const compiled = compilePattern(example.patternText, { dialect: example.dialect });
       const issues = compiled.diagnostics.filter(
@@ -1699,6 +1699,33 @@ Fasten off and stuff.
     expect(maxX - minX).toBeLessThan(7.6);
     expect(maxZ - minZ).toBeLessThan(7.6);
     expect(maxStress).toBeLessThan(1.8);
+  });
+
+  it('compiles and solves the 8-piece Starlight Pocket Dragon CC0 full-feature showcase cleanly', () => {
+    const dragonEx = EXAMPLE_PATTERNS.find((e) => e.id === 'starlight_dragon_plushie')!;
+    expect(dragonEx).toBeDefined();
+    const compiled = compilePattern(dragonEx.patternText, { dialect: dragonEx.dialect });
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.pieces.length).toBe(8);
+
+    const body = compiled.pieces.find((p) => p.id === 'body')!;
+    const bodyRows = compiled.rows.filter((r) => r.pieceId === body.id);
+    expect(bodyRows.map((r) => r.rowNumber)).toEqual(
+      Array.from({ length: 16 }, (_, idx) => idx + 1)
+    );
+
+    const tail = compiled.pieces.find((p) => p.id === 'winged_tail')!;
+    expect(tail.workMode).toBe('spiral_rounds');
+
+    const beanie = compiled.pieces.find((p) => p.id === 'ribbed_beanie')!;
+    expect(beanie.tubeSeam?.cinchTop).toBe(true);
+
+    const geom = solveStitchGeometry(compiled);
+    for (let i = 0; i < geom.positions.length; i++) {
+      expect(Number.isFinite(geom.positions[i])).toBe(true);
+    }
+    const maxStress = Math.max(...geom.stress);
+    expect(maxStress).toBeLessThan(2.6);
   });
 });
 
