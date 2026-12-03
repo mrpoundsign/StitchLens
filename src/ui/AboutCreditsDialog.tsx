@@ -25,7 +25,7 @@ export function AboutCreditsDialog({ dialogRef }: Props) {
 
       <div className="dialog-body" style={{ fontSize: '0.86rem' }}>
         <p style={{ marginBlockStart: 0 }}>
-          <strong>StitchLens</strong> (<code>v0.0.9</code>) is an open-source, 100% client-side 3D
+          <strong>StitchLens</strong> (<code>v0.0.10</code>) is an open-source, 100% client-side 3D
           crochet pattern visualizer, live scratchpad, and stitch-graph debugger. It compiles
           standard written crochet instructions (US, UK, and Spanish terms) into a topological
           stitch-attachment graph and relaxes it in 3D using Extended Position-Based Dynamics
@@ -91,12 +91,12 @@ export function AboutCreditsDialog({ dialogRef }: Props) {
             <strong>1918 Vintage Picot Star Medallion:</strong> Adapted from Jane Eayre
             Fryer&rsquo;s{' '}
             <a
-              href="https://www.gutenberg.org/ebooks/25305"
+              href="https://www.gutenberg.org/ebooks/52396"
               target="_blank"
               rel="noopener noreferrer"
             >
               <em>The Mary Frances Knitting and Crocheting Book</em> (1918, Project Gutenberg
-              #25305, Public Domain)
+              #52396, Public Domain)
             </a>
             .
           </li>
@@ -111,7 +111,7 @@ export function AboutCreditsDialog({ dialogRef }: Props) {
             </a>{' '}
             and{' '}
             <a
-              href="https://www.theiff.org/oexhibits/oe1e.html"
+              href="https://crochetcoralreef.org/"
               target="_blank"
               rel="noopener noreferrer"
             >

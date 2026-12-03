@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-02
+
+### Added
+- Enriched `"Color: Stitch Type"` mode (`viewportGeometry.ts`) with distinct colors for increases (`inc`), decreases (`dec`), `BLO`/`FLO` loop modifiers, and `FP`/`BP` post stitches (with adjusted `hdc`/`tr` contrast) and updated the in-viewport legend card (`App.tsx`).
+- Interactive URL following in the Pattern Editor (`src/utils/editorLinks.ts`): syntax-highlighted `http(s)` links (`.syn-url`) in comments and craft notes, direct `Ctrl+Click` / `⌘+Click` link opening, and a 1-click hover/caret link popover (`Open <host/path> ↗`), with unit tests (`editorLinks.test.ts`).
+- Verified original source links (`sourceCredit`, `sourceUrl`, and `# Source:` line 1 comments) across all 12 bundled starter patterns in `catalog.ts` and `index.html`, and updated *The Mary Frances Knitting and Crocheting Book* (1918) to Project Gutenberg eBook `#52396` and Hyperbolic Coral Reef to `https://crochetcoralreef.org/`.
+- Added the assembled 9-piece `CC0-1.0` **Pocket Dragon Plushie (Assembled Showcase)** (`starlight_dragon_plushie`) with live 3D `Attach` assembly, tapestry belly colorwork, gold bobble spine spikes, `FLO` collar, paused/resumed body rounds, flat `BLO` mixed-height wings, 3-toe prong-joined feet, partial-round horns, and a chain-spur spade tail, plus its `960x600` landing gallery thumbnail (`starlight_dragon_plushie.png`).
+
+### Fixed
+- Fixed the `rolled_rose_bouquet` Calyx regression: single-stitch `in same st` / `en el mismo pt` operations (`[sc, ch 3, sl st in same st] x 5`) now reuse the previous consumed parent stitch instead of consuming a new parent (`virtualHook.ts`), magic-ring stem attachments center symmetrically across all Row 1 stitches, and same-parent chain-arch loops seed radially outward as 5 pointed sepals (refreshed `rolled_rose_bouquet.png`).
+- Fixed natural-language web pattern parsing for operational parenthetical skip clauses (`ch 22 (skip 22 st)`), omitted stitch units at the end of `in next N` / `in all N` clauses (`sc in next 26`), unbalanced double-paren count typos (`( (36)`), and resuming paused pieces across intervening sub-pieces (e.g., `Body` Rnd 1–33 → `Mouth` Rnd 1–8 → `Body` Rnd 34–41).
+- Seeded trailing partial finishing rounds directly above their parent rim without forcing closed perimeter ring constraints (`solver.ts`), selected the full preceding base rim when surface-attaching pieces ending in partial finishing rounds, and enabled shaped-contour seeding for concentrated asymmetric boot/foot decrease rounds.
+
 ## [0.0.9] - 2026-12-02
 
 ### Added
