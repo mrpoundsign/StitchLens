@@ -28,14 +28,21 @@ export const STITCH_TYPE_COLORS: Record<StitchKind, string> = {
   ch: '#FBBF24',
   sl_st: '#94A3B8',
   sc: '#38BDF8',
-  hdc: '#34D399',
+  hdc: '#14B8A6',
   dc: '#A78BFA',
-  tr: '#FB7185',
+  tr: '#FB923C',
   cluster: '#F97316',
   bobble: '#EC4899',
   puff: '#22D3EE',
   popcorn: '#EAB308',
 };
+
+export const STITCH_TYPE_EXTRA_COLORS = {
+  inc: '#22C55E', // Vivid emerald green for increases
+  dec: '#F43F5E', // Vivid rose red for decreases (2tog / 3tog)
+  loop: '#E879F9', // Fuchsia for BLO / FLO single crochet relief
+  post: '#06B6D4', // Cyan for Front Post / Back Post stitches
+} as const;
 
 export const ROW_CYCLE_PALETTE = [
   '#38BDF8',
@@ -75,6 +82,37 @@ export function getSolvedVec3(
   return new THREE.Vector3(arr[id * 3] * mirrorSign, arr[id * 3 + 1], arr[id * 3 + 2]);
 }
 
+export function resolveStitchTypeColorHex(st: StitchNode): string {
+  if (
+    st.kind === 'magic_ring' ||
+    st.kind === 'ch' ||
+    st.kind === 'sl_st' ||
+    st.kind === 'cluster' ||
+    st.kind === 'bobble' ||
+    st.kind === 'puff' ||
+    st.kind === 'popcorn'
+  ) {
+    return STITCH_TYPE_COLORS[st.kind];
+  }
+  if (st.anchors.length > 1 || /\bdec\b|\dtog\b/i.test(st.label)) {
+    return STITCH_TYPE_EXTRA_COLORS.dec;
+  }
+  const site = st.anchors[0]?.site;
+  if (site === 'front_post' || site === 'back_post') {
+    return STITCH_TYPE_EXTRA_COLORS.post;
+  }
+  if (st.kind === 'sc') {
+    if (/\binc\b|in same target/i.test(st.label)) {
+      return STITCH_TYPE_EXTRA_COLORS.inc;
+    }
+    if (site === 'blo' || site === 'flo') {
+      return STITCH_TYPE_EXTRA_COLORS.loop;
+    }
+    return STITCH_TYPE_COLORS.sc;
+  }
+  return STITCH_TYPE_COLORS[st.kind] ?? '#38BDF8';
+}
+
 export function resolveStitchColor(
   st: StitchNode,
   stressVal: number,
@@ -88,7 +126,7 @@ export function resolveStitchColor(
         ROW_CYCLE_PALETTE[Math.abs(st.rowNumber) % ROW_CYCLE_PALETTE.length]
       );
     case 'stitch_type':
-      return new THREE.Color(STITCH_TYPE_COLORS[st.kind] ?? '#38BDF8');
+      return new THREE.Color(resolveStitchTypeColorHex(st));
     case 'tension': {
       // 0.7 = blue, 1.0 = emerald, 1.4+ = red-amber
       if (stressVal < 0.9) {

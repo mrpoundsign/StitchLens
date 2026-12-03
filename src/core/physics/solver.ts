@@ -500,6 +500,7 @@ function seedRoundPiece(
   if (!isOvalFoundation && !isFlatJoinedMotif) {
     let hasMidRoundSpur = false;
     let clusteredIncRounds = 0;
+    let asymmetricDecRounds = 0;
 
     for (let rIdx = 0; rIdx < pieceRows.length; rIdx++) {
       const rw = pieceRows[rIdx];
@@ -556,9 +557,34 @@ function seedRoundPiece(
           clusteredIncRounds++;
         }
       }
+
+      if (rIdx >= 3 && rowIds.length >= 12) {
+        let decCount = 0;
+        let maxPlainRun = 0;
+        let curPlainRun = 0;
+        let firstPlainRun = 0;
+        let inLeadingPlain = true;
+        for (const id of rowIds) {
+          if (stitches[id].anchors.length > 1) {
+            decCount++;
+            inLeadingPlain = false;
+            curPlainRun = 0;
+          } else {
+            curPlainRun++;
+            if (inLeadingPlain) firstPlainRun = curPlainRun;
+            maxPlainRun = Math.max(maxPlainRun, curPlainRun);
+          }
+        }
+        const wrappedPlainRun = curPlainRun < rowIds.length ? firstPlainRun + curPlainRun : rowIds.length;
+        const longestPlainRun = Math.max(maxPlainRun, wrappedPlainRun);
+        if (decCount >= 4 && longestPlainRun >= rowIds.length * 0.45) {
+          asymmetricDecRounds++;
+        }
+      }
     }
 
-    usesShapedContourSeeding = hasMidRoundSpur || clusteredIncRounds >= 2;
+    usesShapedContourSeeding =
+      hasMidRoundSpur || clusteredIncRounds >= 2 || asymmetricDecRounds >= 2;
   }
 
   let prevRingIds: number[] = [];
@@ -889,6 +915,27 @@ function seedRoundPiece(
         pos[tid * 3 + 1] = pos[baseId * 3 + 1] + 0.35;
         pos[tid * 3 + 2] = pos[baseId * 3 + 2];
       }
+      prevRingIds = ringIds;
+      continue;
+    }
+
+    const isPartialFinishingRound =
+      rIdx === pieceRows.length - 1 &&
+      rIdx > 0 &&
+      prevRingIds.length >= 6 &&
+      n > 0 &&
+      n <= Math.floor(prevRingIds.length * 0.45) &&
+      ringIds.every((id) => stitches[id].anchors.length === 1);
+    if (isPartialFinishingRound) {
+      for (let k = 0; k < n; k++) {
+        const id = ringIds[k];
+        const st = stitches[id];
+        const ancId = st.anchors[0].targetStitchId;
+        pos[id * 3] = pos[ancId * 3];
+        pos[id * 3 + 1] = pos[ancId * 3 + 1] + STITCH_DIMENSIONS[st.kind].height * 0.96;
+        pos[id * 3 + 2] = pos[ancId * 3 + 2];
+      }
+      placeRoundTurningStitches(turningIds, ringIds, stitches, pos);
       prevRingIds = ringIds;
       continue;
     }
@@ -2135,30 +2182,47 @@ function buildDistanceConstraints(pattern: CompiledPattern, pos: Float32Array): 
     }
   }
 
+  const rowsByPieceId = new Map<string, typeof pattern.rows>();
   for (const row of pattern.rows) {
-    if (row.workMode === 'flat_rows') continue;
-    if (stitches[row.firstStitchId]?.subPartIndex !== undefined) continue;
-    const pieceRowCount = pattern.rows.filter((r) => r.pieceId === row.pieceId).length;
-    if (pieceRowCount <= 1) continue;
-    const ringIds: number[] = [];
-    for (let id = row.firstStitchId; id <= row.lastStitchId; id++) {
-      const st = stitches[id];
-      if (!st.isTurningChain && st.kind !== 'magic_ring') {
-        ringIds.push(id);
+    const list = rowsByPieceId.get(row.pieceId) ?? [];
+    list.push(row);
+    rowsByPieceId.set(row.pieceId, list);
+  }
+
+  for (const pRows of rowsByPieceId.values()) {
+    if (pRows.length <= 1) continue;
+    let prevRingCount = 0;
+    for (let rIdx = 0; rIdx < pRows.length; rIdx++) {
+      const row = pRows[rIdx];
+      if (row.workMode === 'flat_rows' || stitches[row.firstStitchId]?.subPartIndex !== undefined) {
+        prevRingCount = 0;
+        continue;
       }
-    }
-    if (ringIds.length >= 4) {
-      const firstId = ringIds[0];
-      const lastId = ringIds[ringIds.length - 1];
-      const dim = STITCH_DIMENSIONS[stitches[lastId].kind];
-      constraints.push({
-        a: lastId,
-        b: firstId,
-        restLength: Math.max(0.4, dim.width * 1.05),
-        compliance: 0.035,
-        isPrimaryPost: false,
-        enforceUpwardY: false,
-      });
+      const ringIds: number[] = [];
+      for (let id = row.firstStitchId; id <= row.lastStitchId; id++) {
+        const st = stitches[id];
+        if (!st.isTurningChain && st.kind !== 'magic_ring') {
+          ringIds.push(id);
+        }
+      }
+      const isPartialFinishingRow =
+        rIdx === pRows.length - 1 &&
+        prevRingCount >= 6 &&
+        ringIds.length <= Math.floor(prevRingCount * 0.45);
+      if (ringIds.length >= 4 && !isPartialFinishingRow) {
+        const firstId = ringIds[0];
+        const lastId = ringIds[ringIds.length - 1];
+        const dim = STITCH_DIMENSIONS[stitches[lastId].kind];
+        constraints.push({
+          a: lastId,
+          b: firstId,
+          restLength: Math.max(0.4, dim.width * 1.05),
+          compliance: 0.035,
+          isPrimaryPost: false,
+          enforceUpwardY: false,
+        });
+      }
+      prevRingCount = ringIds.length;
     }
   }
 

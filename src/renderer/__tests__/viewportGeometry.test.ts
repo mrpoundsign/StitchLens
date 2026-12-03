@@ -12,6 +12,7 @@ import {
   resolveStitchColor,
   ROW_CYCLE_PALETTE,
   STITCH_TYPE_COLORS,
+  STITCH_TYPE_EXTRA_COLORS,
 } from '../viewportGeometry';
 
 function assertFinitePositions(geo: THREE.BufferGeometry): number {
@@ -61,6 +62,69 @@ Head [coral]:
     const highTension = resolveStitchColor(scStitch, 1.6, 'tension');
     expect(loose.getHexString()).not.toBe(highTension.getHexString());
     expect(highTension.getHexString()).toBe(new THREE.Color('#EF4444').getHexString());
+  });
+
+  it('distinguishes inc, dec, BLO/FLO, FP/BP, and standard stitch kinds in stitch_type mode', () => {
+    const compiled = compilePattern(`
+Sampler:
+1. Ch 6
+2. 2 sc, inc, dec
+3. BLO 2 sc, FLO 2 sc
+4. FPdc, hdc, dc, tr
+`);
+    const chSt = compiled.stitches.find((s) => s.kind === 'ch' && !s.isTurningChain)!;
+    const plainSc = compiled.stitches.find(
+      (s) =>
+        s.kind === 'sc' &&
+        s.anchors.length === 1 &&
+        s.anchors[0].site === 'both_loops' &&
+        !/\binc\b/i.test(s.label)
+    )!;
+    const incSc = compiled.stitches.find((s) => s.kind === 'sc' && /\binc\b/i.test(s.label))!;
+    const decSc = compiled.stitches.find((s) => s.anchors.length > 1)!;
+    const bloSc = compiled.stitches.find(
+      (s) => s.kind === 'sc' && s.anchors[0]?.site === 'blo'
+    )!;
+    const floSc = compiled.stitches.find(
+      (s) => s.kind === 'sc' && s.anchors[0]?.site === 'flo'
+    )!;
+    const fpDc = compiled.stitches.find((s) => s.anchors[0]?.site === 'front_post')!;
+    const hdcSt = compiled.stitches.find((s) => s.kind === 'hdc')!;
+    const dcSt = compiled.stitches.find(
+      (s) => s.kind === 'dc' && s.anchors[0]?.site === 'both_loops'
+    )!;
+    const trSt = compiled.stitches.find((s) => s.kind === 'tr')!;
+
+    expect(resolveStitchColor(chSt, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_COLORS.ch).getHexString()
+    );
+    expect(resolveStitchColor(plainSc, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_COLORS.sc).getHexString()
+    );
+    expect(resolveStitchColor(incSc, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_EXTRA_COLORS.inc).getHexString()
+    );
+    expect(resolveStitchColor(decSc, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_EXTRA_COLORS.dec).getHexString()
+    );
+    expect(resolveStitchColor(bloSc, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_EXTRA_COLORS.loop).getHexString()
+    );
+    expect(resolveStitchColor(floSc, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_EXTRA_COLORS.loop).getHexString()
+    );
+    expect(resolveStitchColor(fpDc, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_EXTRA_COLORS.post).getHexString()
+    );
+    expect(resolveStitchColor(hdcSt, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_COLORS.hdc).getHexString()
+    );
+    expect(resolveStitchColor(dcSt, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_COLORS.dc).getHexString()
+    );
+    expect(resolveStitchColor(trSt, 1.0, 'stitch_type').getHexString()).toBe(
+      new THREE.Color(STITCH_TYPE_COLORS.tr).getHexString()
+    );
   });
 
   it('computes distinct 3D attachment site offsets for FLO, BLO, post, and chain underside', () => {

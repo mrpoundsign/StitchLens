@@ -1558,6 +1558,98 @@ chain 2, sl st into 2nd ch from hook, sl st into next sl st
       expect(diffDeg).toBeLessThan(90);
     }
   });
+
+  it('unwraps parenthetical skip clauses, omitted units in next N, and double-paren counts', () => {
+    const compiled = compilePattern(`
+Pouch [teal]:
+Rnd 1: 6 sc in a magic ring (6)
+Rnd 2: inc 6 times ( (12)
+Rnd 3: inc 12 times (24)
+Rnd 4: sc in next 8 st, ch 6 (skip 6 st), sc in next 10 (24)
+Rnd 5: sc in all 24 st (24)
+`);
+    expect(compiled.diagnostics).toEqual([]);
+    const rows = compiled.rows;
+    expect(rows.map((r) => r.emittedStitchCount)).toEqual([6, 12, 24, 24, 24]);
+    expect(rows[1].declaredCount).toBe(12);
+
+    const rnd4Sts = compiled.stitches.filter((s) => s.rowNumber === 4 && !s.isTurningChain);
+    expect(rnd4Sts.filter((s) => s.kind === 'ch').length).toBe(6);
+    expect(rnd4Sts.filter((s) => s.kind === 'sc').length).toBe(18);
+
+    const geom = solveStitchGeometry(compiled);
+    const maxStress = Math.max(...geom.stress);
+    expect(maxStress).toBeLessThan(2.0);
+  });
+
+  it('resumes a paused piece after an intervening sub-piece when round numbering continues', () => {
+    const compiled = compilePattern(`
+Shell [blue]:
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3: (sc in next st, inc in next st) repeat 6 times (18)
+Rnd 4: sc in all 18 st (18)
+Rnd 5: sc in next 5 st, ch 6 (skip 6 st), sc in next 7 (18)
+Rnd 6: sc in all 18 st (18)
+Do not fasten off. Next, work the pocket.
+
+Pocket [coral]:
+Rnd 1: sc in all 12 st (12)
+Rnd 2: (sc in next 2 st, dec) repeat 3 times (9)
+Rnd 3: (sc in next st, dec) repeat 3 times (6)
+Fasten off, leaving a tail. We continue crocheting the shell.
+
+Rnd 7: (sc in next st, dec) repeat 6 times (12)
+Rnd 8: dec 6 times (6)
+Fasten off.
+`);
+    expect(compiled.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const shell = compiled.pieces.find((p) => p.id === 'shell')!;
+    const pocket = compiled.pieces.find((p) => p.id === 'pocket')!;
+    const shellRows = compiled.rows.filter((r) => r.pieceId === shell.id);
+    const pocketRows = compiled.rows.filter((r) => r.pieceId === pocket.id);
+
+    expect(shellRows.map((r) => r.rowNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(shellRows.map((r) => r.emittedStitchCount)).toEqual([6, 12, 18, 18, 18, 18, 12, 6]);
+    expect(pocketRows.map((r) => r.rowNumber)).toEqual([1, 2, 3]);
+    expect(pocketRows.map((r) => r.emittedStitchCount)).toEqual([12, 9, 6]);
+  });
+
+  it('solves partial finishing rounds on top of wider tubes with low stress', () => {
+    const compiled = compilePattern(`
+Tip [white]:
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: (sc in next st, inc) repeat 3 times (9)
+Rnd 3: (sc in next 2 st, inc) repeat 3 times (12)
+Rnd 4-5: sc in all 12 st (12)
+Rnd 6: sc in next st, sl st in next st (2)
+`);
+    expect(compiled.diagnostics).toEqual([]);
+    const geom = solveStitchGeometry(compiled);
+    const maxStress = Math.max(...geom.stress);
+    expect(maxStress).toBeLessThan(1.65);
+  });
+
+  it('shapes asymmetric boot/foot oval decreases cleanly without pinching or high stress', () => {
+    const compiled = compilePattern(`
+Boot [indigo]:
+Rnd 1: start 6 sc in a magic ring (6)
+Rnd 2: inc 6 times (12)
+Rnd 3: sc in next st, inc in next 3 st, sc in next 3 st, inc in next 3 st, sc in next 2 st (18)
+Rnd 4: sc in next st, (sc in next st, inc in next st) repeat 3 times, sc in next 3 st, (sc in next st, inc in next st) repeat 3 times, sc in next 2 st (24)
+Rnd 5: sc in next st, (sc in next 2 st, inc in next st) repeat 3 times, sc in next 3 st, (sc in next 2 st, inc in next st) repeat 3 times, sc in next 2 st (30)
+Rnd 6-8: sc in all 30 st (30)
+Rnd 9: (sc in next st, dec) repeat 4 times, sc in next 18 st (26)
+Rnd 10: dec 4 times, sc in next 18 st (22)
+Rnd 11: dec 4 times, sc in next 14 st (18)
+Rnd 12-14: sc in all 18 st (18)
+Fasten off and stuff.
+`);
+    expect(compiled.diagnostics).toEqual([]);
+    const geom = solveStitchGeometry(compiled, { iterations: 28 });
+    const maxStress = Math.max(...geom.stress);
+    expect(maxStress).toBeLessThan(2.0);
+  });
 });
 
 function computeBounds(pos: Float32Array): {

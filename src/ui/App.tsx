@@ -18,6 +18,7 @@ import {
   CrochetViewport,
   RenderViewMode,
   STITCH_TYPE_COLORS,
+  STITCH_TYPE_EXTRA_COLORS,
 } from '../renderer/CrochetViewport';
 import { decodeShareHash, encodeShareHash } from '../utils/shareCodec';
 import {
@@ -2289,17 +2290,36 @@ export function App() {
           {/* Color Legend when Stitch Type or Tension Heatmap is active */}
           {colorMode === 'stitch_type' && (
             <div className="legend-card">
-              {(['ch', 'sl_st', 'sc', 'hdc', 'dc', 'tr'] as const).map((k) => (
+              {[
+                { key: 'ch', label: 'ch', color: STITCH_TYPE_COLORS.ch },
+                { key: 'sl_st', label: 'sl st', color: STITCH_TYPE_COLORS.sl_st },
+                { key: 'sc', label: 'sc', color: STITCH_TYPE_COLORS.sc },
+                { key: 'inc', label: 'inc', color: STITCH_TYPE_EXTRA_COLORS.inc },
+                { key: 'dec', label: 'dec', color: STITCH_TYPE_EXTRA_COLORS.dec },
+                { key: 'hdc', label: 'hdc', color: STITCH_TYPE_COLORS.hdc },
+                { key: 'dc', label: 'dc', color: STITCH_TYPE_COLORS.dc },
+                { key: 'tr', label: 'tr', color: STITCH_TYPE_COLORS.tr },
+                { key: 'loop', label: 'BLO/FLO', color: STITCH_TYPE_EXTRA_COLORS.loop },
+                ...(compiled.stitches.some(
+                  (s) =>
+                    s.anchors[0]?.site === 'front_post' || s.anchors[0]?.site === 'back_post'
+                )
+                  ? [{ key: 'post', label: 'FP/BP', color: STITCH_TYPE_EXTRA_COLORS.post }]
+                  : []),
+                ...(['cluster', 'bobble', 'puff', 'popcorn'] as const)
+                  .filter((k) => compiled.stitches.some((s) => s.kind === k))
+                  .map((k) => ({ key: k, label: k, color: STITCH_TYPE_COLORS[k] })),
+              ].map((item) => (
                 <span
-                  key={k}
+                  key={item.key}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem' }}
                 >
                   <span
                     className="color-dot"
-                    style={{ backgroundColor: STITCH_TYPE_COLORS[k] }}
+                    style={{ backgroundColor: item.color }}
                     aria-hidden="true"
                   />
-                  {k.replace('_', ' ')}
+                  {item.label}
                 </span>
               ))}
             </div>

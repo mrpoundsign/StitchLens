@@ -225,9 +225,31 @@ function stripInlineParentheticalNotes(input: string): string {
         continue;
       }
 
+      // Inline operational skip parenthetical e.g. `(skip 22 st)` -> unwrap as a first-class clause
+      const inner = input.slice(i + 1, closeIdx).trim();
+      const isOperationalSkip =
+        /^(?:skip|sk|saltar)\s+(?:the\s+)?(?:next\s+)?\d*\s*(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)?$/i.test(
+          inner
+        );
+      const afterTrimmed = input.slice(closeIdx + 1).trimStart();
+      if (isOperationalSkip) {
+        out += input.slice(lastCopied, i).trimEnd() + `, ${inner}`;
+        if (
+          afterTrimmed !== '' &&
+          !afterTrimmed.startsWith(',') &&
+          !afterTrimmed.startsWith(';') &&
+          !afterTrimmed.startsWith(':')
+        ) {
+          out += ', ';
+        }
+        lastSepIdx = closeIdx;
+        lastCopied = closeIdx + 1;
+        i = closeIdx;
+        continue;
+      }
+
       // Inline commentary parenthetical -> strip and preserve separator if another clause follows
       out += input.slice(lastCopied, i);
-      const afterTrimmed = input.slice(closeIdx + 1).trimStart();
       if (
         afterTrimmed === '' ||
         afterTrimmed.startsWith(',') ||
@@ -270,7 +292,15 @@ function extractDeclaredCount(body: string): { cleanedBody: string; declaredCoun
     // Make sure prefix doesn't end with 'x' or '*' (e.g. "rep x (6)")
     if (prefix.length > 0 && !/[x×*]$/i.test(prefix)) {
       const countVal = Number(parenMatch[2] ?? parenMatch[3]);
-      return { cleanedBody: prefix, declaredCount: countVal };
+      const openParens = (prefix.match(/\(/g) ?? []).length;
+      const closeParens = (prefix.match(/\)/g) ?? []).length;
+      const openBrackets = (prefix.match(/\[/g) ?? []).length;
+      const closeBrackets = (prefix.match(/\]/g) ?? []).length;
+      let cleanedPrefix = prefix;
+      if (openParens > closeParens || openBrackets > closeBrackets) {
+        cleanedPrefix = cleanedPrefix.replace(/\s*[([]+\s*$/, '').trimEnd();
+      }
+      return { cleanedBody: cleanedPrefix || prefix, declaredCount: countVal };
     }
   }
   // Case 2: trailing "= 18 sts" or "-- 18" or "- 18 sts"
@@ -563,9 +593,9 @@ function parseTargetSuffix(
     }
   }
 
-  // "in next N sts / chs" or "in all N st" or "2 hdc in next 2 st" -> expands count & optional per-parent fan!
+  // "in next N sts / chs" or "in all N st" or "sc in next 26" -> expands count & optional per-parent fan!
   const inNextCountMatch = working.match(
-    /\b(?:in|en)\s+(?:(?:the\s+)?(next|all|remaining|last|first)|(each)\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+)?)\s*(\d+)\s*(?:(?:ch(?:ain)?|cad)\s+)?(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)\b/i
+    /\b(?:in|en)\s+(?:(?:the\s+)?(next|all|remaining|last|first)|(each)\s+of\s+(?:the\s+)?(?:next\s+|remaining\s+)?)\s*(\d+)(?:\s*(?:(?:ch(?:ain)?|cad)\s+)?(?:sts?|stitch(?:es)?|chs?|chains?|pts?|puntos?)\b|(?=\s*$))/i
   );
   if (inNextCountMatch) {
     const qualifier = (inNextCountMatch[1] ?? inNextCountMatch[2] ?? '').toLowerCase();
@@ -1420,22 +1450,25 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     pendingLeadingAnnotations.length = 0;
   };
 
+  let activePieceIndex = -1;
+
   const ensurePiece = (lineNum: number, name = 'Main Piece', colorHex?: string): PieceAst => {
-    if (pieces.length === 0) {
-      const id = slugifyPieceId(name, usedPieceIds);
-      const p: PieceAst = {
-        id,
-        name,
-        initialColorHex: colorHex ?? DEFAULT_PIECE_PALETTE[0],
-        rows: [],
-        annotations: [],
-        sourceLine: lineNum,
-      };
-      flushLeadingAnnotations(p);
-      pieces.push(p);
-      return p;
+    if (activePieceIndex >= 0 && pieces[activePieceIndex]) {
+      return pieces[activePieceIndex];
     }
-    return pieces[pieces.length - 1];
+    const id = slugifyPieceId(name, usedPieceIds);
+    const p: PieceAst = {
+      id,
+      name,
+      initialColorHex: colorHex ?? DEFAULT_PIECE_PALETTE[0],
+      rows: [],
+      annotations: [],
+      sourceLine: lineNum,
+    };
+    flushLeadingAnnotations(p);
+    pieces.push(p);
+    activePieceIndex = pieces.length - 1;
+    return p;
   };
 
   const lines = rawText.replace(/\r\n/g, '\n').split('\n');
@@ -1476,7 +1509,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
 
     // 1. Assembly / Metadata directives (@glue, @attach, @coil, @stem, @seam, @place, @stuffed, @color)
     if (trimmed.startsWith('@')) {
-      const activePiece = pieces.length > 0 ? pieces[pieces.length - 1] : null;
+      const activePiece = activePieceIndex >= 0 ? pieces[activePieceIndex] : null;
       if (parseAssemblyDirective(trimmed, lineNum, assemblies, stems, activePiece, diagnostics)) {
         continue;
       }
@@ -1490,7 +1523,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     // 2. Milestone craft prose lines ("Embroider...", "Glue...", "Stuff firmly...", "Fasten off...")
     const milestoneKind = classifyMilestoneLine(trimmed);
     if (milestoneKind) {
-      if (pieces.length === 0) {
+      if (activePieceIndex < 0) {
         pendingLeadingAnnotations.push({
           kind: milestoneKind,
           text: trimmed,
@@ -1498,7 +1531,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
           afterRowIndex: -1,
         });
       } else {
-        const piece = pieces[pieces.length - 1];
+        const piece = pieces[activePieceIndex];
         updatePieceTubeSeamMetadata(piece, trimmed);
         piece.annotations.push({
           pieceId: piece.id,
@@ -1543,6 +1576,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
           flushLeadingAnnotations(newPiece);
         }
         pieces.push(newPiece);
+        activePieceIndex = pieces.length - 1;
         continue;
       }
     }
@@ -1625,7 +1659,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
     );
 
     if (rowHeaderMatch) {
-      const piece = ensurePiece(lineNum);
+      let piece = ensurePiece(lineNum);
       const isFoundation = Boolean(rowHeaderMatch[1]);
       const keyword = (rowHeaderMatch[2] ?? '').toLowerCase();
       const startNum = isFoundation
@@ -1636,6 +1670,48 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
         : Number(rowHeaderMatch[4] ?? rowHeaderMatch[7] ?? startNum);
       const sideHint = rowHeaderMatch[5]?.toUpperCase() as 'RS' | 'WS' | undefined;
       const rawBodyPart = rowHeaderMatch[8];
+
+      // Resume a paused piece when a later sub-piece finishes and numbering jumps back to `prevPieceLastRow + 1`
+      if (!isFoundation && pieces.length >= 2 && piece.rows.length > 0) {
+        const curLastRow = piece.rows[piece.rows.length - 1].rowNumber;
+        if (startNum > curLastRow + 1) {
+          const recentNotes = piece.annotations.filter(
+            (a) => a.afterRowIndex === piece.rows.length - 1
+          );
+          const currentFastenedOff = recentNotes.some((a) => a.kind === 'fasten_off');
+          const recentText = recentNotes.map((a) => a.text).join(' ').toLowerCase();
+          const hasContinueVerb =
+            /\b(?:continue|continuing|resume|resuming|finish|finishing|back\s+to)\b/i.test(
+              recentText
+            );
+
+          for (let pIdx = pieces.length - 1; pIdx >= 0; pIdx--) {
+            if (pIdx === activePieceIndex) continue;
+            const cand = pieces[pIdx];
+            if (cand.rows.length === 0) continue;
+            if (cand.rows[cand.rows.length - 1].rowNumber !== startNum - 1) continue;
+            const candFastenedOff = cand.annotations.some(
+              (a) => a.kind === 'fasten_off' && a.afterRowIndex === cand.rows.length - 1
+            );
+            if (candFastenedOff) continue;
+
+            const candWords = cand.name
+              .replace(/\([^)]*\)|\[[^\]]*\]|\b\d+\s*x\b/gi, ' ')
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .filter((w) => w.length >= 3);
+            const mentionedInNotes =
+              hasContinueVerb &&
+              candWords.some((w) => new RegExp(`\\b${w}\\b`, 'i').test(recentText));
+
+            if (mentionedInNotes || currentFastenedOff || startNum - curLastRow >= 4) {
+              activePieceIndex = pIdx;
+              piece = pieces[pIdx];
+              break;
+            }
+          }
+        }
+      }
 
       let explicitModeHint: 'row' | 'round' | 'auto' = 'auto';
       if (keyword.startsWith('rnd') || keyword.startsWith('round')) {
@@ -1731,7 +1807,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
 
     // 6. Fallback: any unrecognized line beginning (no row/round number, no header colon, no color/border/directive)
     //    is treated as a freeform comment/note so pattern authors can write natural prose notes anywhere without syntax prefixes.
-    if (pieces.length === 0) {
+    if (activePieceIndex < 0) {
       pendingLeadingAnnotations.push({
         kind: 'note',
         text: trimmed,
@@ -1739,7 +1815,7 @@ export function parsePattern(rawText: string, options: ParseOptions = {}): Patte
         afterRowIndex: -1,
       });
     } else {
-      const piece = pieces[pieces.length - 1];
+      const piece = pieces[activePieceIndex];
       updatePieceTubeSeamMetadata(piece, trimmed);
       piece.annotations.push({
         pieceId: piece.id,

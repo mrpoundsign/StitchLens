@@ -16,11 +16,12 @@ import {
   getSolvedVec3,
   RenderViewMode,
   STITCH_TYPE_COLORS,
+  STITCH_TYPE_EXTRA_COLORS,
   ViewportSettings,
 } from './viewportGeometry';
 
 export type { ColorSchemeMode, RenderViewMode, ViewportSettings };
-export { STITCH_TYPE_COLORS };
+export { STITCH_TYPE_COLORS, STITCH_TYPE_EXTRA_COLORS };
 
 function createTwistedYarnBumpTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
