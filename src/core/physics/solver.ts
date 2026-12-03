@@ -282,6 +282,31 @@ function seedFlatPiece(
       anchoredActiveIds.length > 0 &&
       orderedLr.some((id) => stitches[id].kind === 'ch' && stitches[id].anchors.length === 0);
 
+    // Group stitches sharing a single parent anchor so scalloped shells, V-stitches, and chain-space fans
+    // arch directly above their parent stitches instead of stretching linearly across the row.
+    const childrenByParent = new Map<number, number[]>();
+    for (const id of orderedLr) {
+      const st = stitches[id];
+      if (st.anchors.length === 1) {
+        const pid = st.anchors[0].targetStitchId;
+        const arr = childrenByParent.get(pid);
+        if (arr) arr.push(id);
+        else childrenByParent.set(pid, [id]);
+      }
+    }
+    let maxSiblingsOnParent = 0;
+    const shellGroupIndexByParent = new Map<number, number>();
+    for (const [pid, sibs] of childrenByParent.entries()) {
+      if (sibs.length > maxSiblingsOnParent) maxSiblingsOnParent = sibs.length;
+      if (sibs.length >= 3) {
+        shellGroupIndexByParent.set(pid, shellGroupIndexByParent.size);
+      }
+    }
+    const hasChainSpaceAnchors = anchoredActiveIds.some((id) =>
+      stitches[id].anchors.some((a) => a.site === 'chain_space')
+    );
+    const useAnchorFanSeeding = hasChainSpaceAnchors || maxSiblingsOnParent >= 3;
+
     let cursorX = anchorMeanX - (totalWidth - STITCH_DIMENSIONS[stitches[orderedLr[0]].kind].width) / 2;
     for (let k = 0; k < orderedLr.length; k++) {
       const id = orderedLr[k];
@@ -308,16 +333,54 @@ function seedFlatPiece(
       else if (primarySite === 'back_post') zPos = -0.45 * sideSign;
       if (dim.bulge > 0) zPos += sideSign * dim.bulge;
 
-      const stitchY =
+      let stitchY =
         st.kind === 'ch' && st.anchors.length === 0 && anchoredActiveIds.length > 0
           ? anchorMeanY + avgH
           : parentY + dim.height;
 
       let stitchX = cursorX;
-      if (hasMixedChainGap) {
+      if (useAnchorFanSeeding && st.anchors.length > 0) {
+        const px =
+          st.anchors.reduce((s, a) => s + pos[a.targetStitchId * 3], 0) / st.anchors.length;
+        if (st.anchors.length === 1) {
+          const pid = st.anchors[0].targetStitchId;
+          const sibs = childrenByParent.get(pid) ?? [id];
+          if (sibs.length === 1) {
+            stitchX = px;
+            stitchY = parentY + dim.height;
+          } else {
+            const sibIdx = sibs.indexOf(id);
+            const u = (sibIdx / (sibs.length - 1)) * 2 - 1;
+            const maxAngle = Math.min(Math.PI * 0.36, 0.28 * (sibs.length - 1));
+            const angle = u * maxAngle;
+            stitchX = px + Math.sin(angle) * dim.height;
+            stitchY = parentY + Math.cos(angle) * dim.height;
+            if (sibs.length >= 3) {
+              const gIdx = shellGroupIndexByParent.get(pid) ?? 0;
+              zPos = parentZ + (gIdx % 2 === 0 ? 1 : -1) * Math.cos(angle) * 0.48;
+            }
+          }
+        } else {
+          stitchX = px;
+          stitchY = parentY + dim.height;
+        }
+      } else if (hasMixedChainGap) {
         if (st.anchors.length > 0) {
-          stitchX =
+          const px =
             st.anchors.reduce((s, a) => s + pos[a.targetStitchId * 3], 0) / st.anchors.length;
+          if (st.anchors.length === 1) {
+            const pid = st.anchors[0].targetStitchId;
+            const sibs = childrenByParent.get(pid) ?? [id];
+            if (sibs.length >= 2) {
+              const sibIdx = sibs.indexOf(id);
+              const u = (sibIdx / (sibs.length - 1)) * 2 - 1;
+              stitchX = px + u * 0.42;
+            } else {
+              stitchX = px;
+            }
+          } else {
+            stitchX = px;
+          }
         } else {
           let prevIdx = k - 1;
           while (prevIdx >= 0 && stitches[orderedLr[prevIdx]].anchors.length === 0) prevIdx--;
@@ -2169,10 +2232,16 @@ function buildDistanceConstraints(
   pos: Float32Array,
   explodedView = false
 ): DistanceConstraint[] {
-  const { stitches, pieces, rows } = pattern;
+  const { stitches, pieces, rows, chainSpaces } = pattern;
   const constraints: DistanceConstraint[] = [];
   const flatOrHyperbolicPieces = new Set<string>();
   const cinchCrownThresholdByPiece = new Map<string, number>();
+  const singleChainSpaceIds = new Set<number>();
+  for (const cs of chainSpaces) {
+    if (cs.chainStitchIds.length === 1) {
+      singleChainSpaceIds.add(cs.chainStitchIds[0]);
+    }
+  }
 
   for (const p of pieces) {
     const pieceRows = rows.filter((r) => r.pieceId === p.id);
@@ -2210,6 +2279,13 @@ function buildDistanceConstraints(
         restW = 0.58;
       } else if (st.label === 'sl st (anchor spur)') {
         restW = 0.62;
+      } else if (
+        !st.isTurningChain &&
+        !prevSt.isTurningChain &&
+        ((singleChainSpaceIds.has(st.id) && prevSt.kind !== 'ch') ||
+          (singleChainSpaceIds.has(prevSt.id) && st.kind !== 'ch'))
+      ) {
+        restW = Math.min(restW, 0.52);
       } else {
         const seededSeqDist = Math.hypot(
           pos[st.id * 3] - pos[prevSt.id * 3],
@@ -2249,7 +2325,7 @@ function buildDistanceConstraints(
           st.label === 'sl st (anchor spur)'
             ? 0.08
             : anc.site === 'chain_space'
-              ? 0.05
+              ? 0.018
               : 0.012;
 
         if (
@@ -2541,13 +2617,30 @@ function layoutExplodedPiecesGrid(pieces: PieceSummary[], pos: Float32Array): vo
   });
 
   const count = boxes.length;
-  const cols = count <= 3 ? count : Math.min(4, Math.ceil(Math.sqrt(count)));
+  const maxCols = count <= 3 ? count : Math.min(4, Math.ceil(Math.sqrt(count)));
   const gapX = 4.0;
   const gapZ = 4.5;
 
-  const gridRows: typeof boxes[] = [];
-  for (let i = 0; i < count; i += cols) {
-    gridRows.push(boxes.slice(i, i + cols));
+  const maxPieceWidth = Math.max(...boxes.map((b) => b.width));
+  const totalArea = boxes.reduce((acc, b) => acc + (b.width + gapX) * (b.depth + gapZ), 0);
+  const targetRowWidth = Math.max(maxPieceWidth, Math.sqrt(totalArea) * 1.45);
+
+  const gridRows: (typeof boxes)[] = [];
+  let curRow: typeof boxes = [];
+  let curRowWidth = 0;
+  for (const item of boxes) {
+    const nextWidth = curRow.length === 0 ? item.width : curRowWidth + gapX + item.width;
+    if (curRow.length >= maxCols || (curRow.length > 0 && nextWidth > targetRowWidth)) {
+      gridRows.push(curRow);
+      curRow = [item];
+      curRowWidth = item.width;
+    } else {
+      curRow.push(item);
+      curRowWidth = nextWidth;
+    }
+  }
+  if (curRow.length > 0) {
+    gridRows.push(curRow);
   }
 
   const rowMetrics = gridRows.map((row) => ({

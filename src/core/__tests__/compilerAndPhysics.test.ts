@@ -1953,7 +1953,7 @@ Close the top of the crown and pull the yarn to close the hole.
       dist3(centerOf(assembledBodyBox), centerOf(assembledWingBox)) + 2
     );
 
-    // 2. Rolled Rose Bouquet exploded layout: Rose Strip uncoiled (spanX > 20 vs < 10 assembled) & disjoint pieces
+    // 2. Rolled Rose Bouquet exploded layout: Rose Strip uncoiled (spanX between 20 and 34) & zero stretched posts
     const roseAssembled = solveStitchGeometry(roseComp, { explodedView: false });
     const roseExploded = solveStitchGeometry(roseComp, { explodedView: true });
     const stripPiece = roseComp.pieces.find((p) => p.id === 'rose_strip')!;
@@ -1961,6 +1961,18 @@ Close the top of the crown and pull the yarn to close the hole.
     const stripBoxExploded = getPieceBox(stripPiece.stitchIds, roseExploded.positions);
     expect(stripBoxAssembled.maxX - stripBoxAssembled.minX).toBeLessThan(10);
     expect(stripBoxExploded.maxX - stripBoxExploded.minX).toBeGreaterThan(20);
+    expect(stripBoxExploded.maxX - stripBoxExploded.minX).toBeLessThan(34);
+    for (const sid of stripPiece.stitchIds) {
+      const st = roseComp.stitches[sid];
+      if (st.rowNumber !== 3 || st.isTurningChain || st.anchors.length === 0) continue;
+      const aid = st.anchors[0].targetStitchId;
+      const d = Math.hypot(
+        roseExploded.positions[sid * 3] - roseExploded.positions[aid * 3],
+        roseExploded.positions[sid * 3 + 1] - roseExploded.positions[aid * 3 + 1],
+        roseExploded.positions[sid * 3 + 2] - roseExploded.positions[aid * 3 + 2]
+      );
+      expect(d).toBeLessThan(st.kind === 'sl_st' ? 1.5 : 3.5);
+    }
     const roseBoxes = roseComp.pieces.map((p) => getPieceBox(p.stitchIds, roseExploded.positions));
     for (let i = 0; i < roseBoxes.length; i++) {
       for (let j = i + 1; j < roseBoxes.length; j++) {
